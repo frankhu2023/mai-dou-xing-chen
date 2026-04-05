@@ -1,0 +1,116 @@
+{% extends 'xc_dahai/base.html' %}
+{% block title %}工作台 - 松果·星辰大海{% endblock %}
+{% block content %}
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="card glass-card text-center p-3">
+            <h3 class="text-info" id="totalCapabilities">8</h3>
+            <p class="text-secondary">总能力数</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card glass-card text-center p-3">
+            <h3 class="text-info" id="totalCalls">1,234</h3>
+            <p class="text-secondary">总调用次数</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card glass-card text-center p-3">
+            <h3 class="text-info" id="activeDevelopers">5</h3>
+            <p class="text-secondary">活跃开发者</p>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card glass-card text-center p-3">
+            <h3 class="text-info" id="pendingApprovals">2</h3>
+            <p class="text-secondary">待审批事项</p>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-md-6">
+        <div class="card glass-card p-3">
+            <h5><i class="fas fa-chart-line me-2"></i>热门能力排行</h5>
+            <div id="hotCapChart" style="height: 300px;"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card glass-card p-3">
+            <h5><i class="fas fa-history me-2"></i>最近流程实例</h5>
+            <div id="recentFlows" style="max-height: 300px; overflow-y: auto;">
+                <table class="table table-dark table-hover">
+                    <thead><tr><th>流程名称</th><th>状态</th><th>耗时</th><th>时间</th></tr></thead>
+                    <tbody id="flowTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mt-2">
+    <div class="col-12">
+        <div class="card glass-card p-3">
+            <h5><i class="fas fa-chart-simple me-2"></i>数据质量监控</h5>
+            <div class="row">
+                <div class="col-md-6">
+                    <p>基站数据缺失率</p>
+                    <div class="progress" style="height: 20px;">
+                        <div id="missingRateBar" class="progress-bar bg-warning" role="progressbar" style="width: 5%;">5%</div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <p>图纸解析成功率</p>
+                    <div class="progress" style="height: 20px;">
+                        <div id="parseRateBar" class="progress-bar bg-success" role="progressbar" style="width: 98.7%;">98.7%</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Mock 数据
+const hotCapabilities = [
+    { name: "图纸设备提取", calls: 234 },
+    { name: "预算比对", calls: 156 },
+    { name: "弱覆盖识别", calls: 89 },
+    { name: "站址推荐", calls: 45 },
+    { name: "覆盖仿真", calls: 32 }
+];
+
+const recentFlows = [
+    { name: "荆门图纸校对", status: "成功", duration: "2.3秒", time: "2026-04-02" },
+    { name: "十堰弱覆盖识别", status: "运行中", duration: "-", time: "2026-04-03" },
+    { name: "武汉站址推荐", status: "失败", duration: "1.2秒", time: "2026-04-01" },
+    { name: "襄阳预算比对", status: "成功", duration: "1.8秒", time: "2026-03-31" }
+];
+
+// 渲染热门能力柱状图
+const chart = echarts.init(document.getElementById('hotCapChart'));
+chart.setOption({
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: hotCapabilities.map(c => c.name), axisLabel: { rotate: 30, color: '#ccc' } },
+    yAxis: { type: 'value', name: '调用次数' },
+    series: [{ type: 'bar', data: hotCapabilities.map(c => c.calls), itemStyle: { color: '#6f42c1', borderRadius: [5,5,0,0] } }],
+    grid: { containLabel: true }
+});
+
+// 渲染最近流程表格
+const tbody = $('#flowTableBody');
+recentFlows.forEach(f => {
+    let statusClass = '';
+    if (f.status === '成功') statusClass = 'text-success';
+    else if (f.status === '失败') statusClass = 'text-danger';
+    else statusClass = 'text-info';
+    tbody.append(`<tr><td>${f.name}</td><td class="${statusClass}">${f.status}</td><td>${f.duration}</td><td>${f.time}</td></tr>`);
+});
+
+// 模拟动态刷新 KPI 数值（可选）
+setTimeout(() => {
+    $('#totalCalls').text('1,289');
+    $('#activeDevelopers').text('6');
+}, 2000);
+</script>
+{% endblock %}

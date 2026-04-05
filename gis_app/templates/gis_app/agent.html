@@ -1,0 +1,285 @@
+<!-- 智能助手面板 -->
+<div id="agent-panel" style="display:none; position: absolute; bottom: 80px; right: 20px; width: 320px; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); z-index: 1100; flex-direction: column; overflow: hidden; font-family: sans-serif;">
+    <div id="agent-header" style="background: #007bff; color: white; padding: 8px 12px; font-weight: bold; display: flex; justify-content: space-between; cursor: pointer;">
+        🤖 智能助手
+        <span id="close-agent-panel" style="cursor:pointer;">✖</span>
+    </div>
+    <div id="agent-messages" style="height: 300px; overflow-y: auto; padding: 10px; background: #f9f9f9; border-bottom: 1px solid #eee; display: flex; flex-direction: column;"></div>
+    <div id="agent-input-area" style="display: flex; padding: 8px; background: white; border-top: 1px solid #ddd;">
+        <input type="text" id="agent-input" placeholder="或输入文字查询..." style="flex: 1; border: 1px solid #ccc; border-radius: 20px; padding: 6px 12px; margin-right: 8px; font-size: 13px;">
+        <button id="agent-send-btn" style="background: #007bff; border: none; color: white; border-radius: 20px; padding: 6px 12px; cursor: pointer; font-size: 13px;">发送</button>
+        <button id="agent-voice-btn" style="background: #28a745; border: none; color: white; border-radius: 20px; padding: 6px 12px; cursor: pointer; font-size: 13px; margin-left: 5px;">🎤 语音</button>
+    </div>
+</div>
+
+<script>
+(function() {
+    // 添加消息到聊天框
+    function addMessageToChat(role, content) {
+        const messagesDiv = document.getElementById('agent-messages');
+        if (!messagesDiv) return;
+        const msgDiv = document.createElement('div');
+        msgDiv.className = `agent-message ${role === 'user' ? 'user-message' : 'assistant-message'}`;
+        msgDiv.innerText = content;
+        messagesDiv.appendChild(msgDiv);
+        messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    // 处理地图筛选参数（报表页面中不会真正执行）
+    function applyFilterWithParams(params) {
+        if (typeof window.applyFilterWithParams === 'function') {
+            window.applyFilterWithParams(params);
+        } else if (typeof window.applyFilter === 'function') {
+            window.applyFilter();
+        } else {
+            console.warn('applyFilter 未定义，无法应用筛选');
+        }
+    }
+
+    // 处理后端响应
+    function handleAgentResponse(resp) {
+        console.log("handleAgentResponse 收到:", resp);
+        // 更新上下文
+        if (resp.new_context) {
+            window.currentContext = {
+                ...window.currentContext,
+                ...resp.new_context
+            };
+            console.log("更新后的上下文:", window.currentContext);
+        }
+        // 显示用户语音输入（如果是语音）
+        if (resp.user_text) {
+            addMessageToChat('user', resp.user_text);
+        }
+
+        if (resp.action === 'update_map') {
+            if (resp.province) {
+                if (typeof window.goToProvinceView === 'function') {
+                    window.goToProvinceView();
+                    addMessageToChat('assistant', resp.message || '已切换到全省地图');
+                } else {
+                    addMessageToChat('assistant', '无法返回全省视图');
+                }
+            } else if (resp.city_name && typeof window.loadCityViewByName === 'function') {
+                window.loadCityViewByName(resp.city_name);
+                addMessageToChat('assistant', resp.message || `已切换到${resp.city_name}地图`);
+            } else if (resp.county_id && typeof window.loadCountyViewById === 'function') {
+                window.loadCountyViewById(resp.county_id);
+                addMessageToChat('assistant', resp.message || `已切换到${resp.county_name || '目标区县'}地图`);
+            } else {
+                // 降级跳转
+                const url = resp.city_name ? `/gis/map/?city=${resp.city_name}` : (resp.county_id ? `/gis/map/?county=${resp.county_id}` : null);
+                if (url) {
+                    window.location.href = url;
+                } else {
+                    addMessageToChat('assistant', '无法切换地图：缺少必要参数或函数');
+                }
+            }
+            return;
+        } else if (resp.action === 'redirect') {
+            window.location.href = resp.url;
+        } else if (resp.action === 'apply_filter_with_params') {
+            applyFilterWithParams(resp.params);
+            addMessageToChat('assistant', resp.message || '已应用筛选');
+        } else if (resp.action === 'apply_filter') {
+            if (typeof window.applyFilter === 'function') {
+                window.applyFilter();
+            }
+            addMessageToChat('assistant', resp.message || '已应用筛选');
+        } else if (resp.action === 'goto_report') {
+            if (resp.params && resp.params.url) {
+                window.location.href = resp.params.url;
+            }
+        } else if (resp.action === 'switch_tab') {
+            // 切换报表标签页
+            const tabButton = document.querySelector(`#reportTabs button[data-tab="${resp.tab}"]`);
+            if (tabButton) {
+                new bootstrap.Tab(tabButton).show();
+            }
+            addMessageToChat('assistant', resp.message || `已切换到${resp.tab}标签页`);
+        } else if (resp.action === 'query_result') {
+            let displayText = '';
+            if (resp.data && typeof resp.data.count === 'number') {
+                displayText = `${resp.message || '查询结果'}：${resp.data.count} 个`;
+            } else if (Array.isArray(resp.data)) {
+                displayText = `共 ${resp.data.length} 条记录：\n` + resp.data.slice(0, 10).map(item => JSON.stringify(item)).join('\n');
+                if (resp.data.length > 10) displayText += '\n...（仅显示前10条）';
+            } else {
+                displayText = resp.message || '查询完成';
+            }
+            addMessageToChat('assistant', displayText);
+        } else {
+            addMessageToChat('assistant', resp.message || '操作完成');
+        }
+    }
+
+    // 发送请求（文字或语音）
+    async function sendAgentRequest(formData) {
+        let options = { method: 'POST' };
+        
+        if (formData.has('audio')) {
+            // 语音请求：使用 FormData 并附加上下文
+            if (window.currentContext) {
+                formData.append('context', JSON.stringify(window.currentContext));
+            }
+            options.body = formData;
+        } else {
+            // 文字请求：使用 URL 编码，并附加上下文
+            const text = formData.get('text');
+            const params = new URLSearchParams();
+            params.append('text', text);
+            if (window.currentContext) {
+                params.append('context', JSON.stringify(window.currentContext));
+            }
+            options.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+            options.body = params.toString();
+        }
+
+        try {
+            const response = await fetch('/gis/api/agent/', options);
+            const resp = await response.json();
+            handleAgentResponse(resp);
+        } catch (error) {
+            console.error('请求失败', error);
+            addMessageToChat('assistant', '请求失败，请稍后重试');
+        }
+    }
+
+    // ========== 语音录制（WAV） ==========
+    let audioContext = null;
+    let sourceNode = null;
+    let processorNode = null;
+    let pcmChunks = [];
+    let isRecording = false;
+
+    async function startRecording() {
+        if (isRecording) return;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+            sourceNode = audioContext.createMediaStreamSource(stream);
+            processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+            sourceNode.connect(processorNode);
+            processorNode.connect(audioContext.destination);
+            pcmChunks = [];
+            processorNode.onaudioprocess = (event) => {
+                const inputData = event.inputBuffer.getChannelData(0);
+                const pcm = new Int16Array(inputData.length);
+                for (let i = 0; i < inputData.length; i++) {
+                    const s = Math.max(-1, Math.min(1, inputData[i]));
+                    pcm[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                }
+                pcmChunks.push(pcm);
+            };
+            isRecording = true;
+            document.getElementById('agent-voice-btn').textContent = '⏹️ 停止';
+        } catch (err) {
+            console.error('麦克风权限错误', err);
+            alert('无法获取麦克风权限');
+        }
+    }
+
+    function stopRecording() {
+        if (!isRecording) return;
+        if (processorNode) {
+            processorNode.disconnect();
+            processorNode = null;
+        }
+        if (sourceNode) {
+            sourceNode.disconnect();
+            sourceNode = null;
+        }
+        if (audioContext) {
+            audioContext.close().then(() => { audioContext = null; });
+        }
+        const totalLength = pcmChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+        const pcmBuffer = new Int16Array(totalLength);
+        let offset = 0;
+        for (const chunk of pcmChunks) {
+            pcmBuffer.set(chunk, offset);
+            offset += chunk.length;
+        }
+        const wavBlob = encodeWAV(pcmBuffer, 16000, 1);
+        const formData = new FormData();
+        formData.append('audio', wavBlob, 'query.wav');
+        sendAgentRequest(formData);
+        isRecording = false;
+        document.getElementById('agent-voice-btn').textContent = '🎤 语音';
+    }
+
+    function encodeWAV(samples, sampleRate, numChannels) {
+        const buffer = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(buffer);
+        writeString(view, 0, 'RIFF');
+        view.setUint32(4, 36 + samples.length * 2, true);
+        writeString(view, 8, 'WAVE');
+        writeString(view, 12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, numChannels, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * numChannels * 2, true);
+        view.setUint16(32, numChannels * 2, true);
+        view.setUint16(34, 16, true);
+        writeString(view, 36, 'data');
+        view.setUint32(40, samples.length * 2, true);
+        let offset = 44;
+        for (let i = 0; i < samples.length; i++) {
+            view.setInt16(offset, samples[i], true);
+            offset += 2;
+        }
+        return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    function writeString(view, offset, string) {
+        for (let i = 0; i < string.length; i++) {
+            view.setUint8(offset + i, string.charCodeAt(i));
+        }
+    }
+
+    // 绑定 UI 事件（DOM 加载完成后）
+    document.addEventListener('DOMContentLoaded', function() {
+        // 语音按钮（启用）
+        const voiceBtn = document.getElementById('agent-voice-btn');
+        if (voiceBtn) {
+            voiceBtn.addEventListener('click', () => {
+                if (isRecording) {
+                    stopRecording();
+                } else {
+                    startRecording();
+                }
+            });
+        }
+        // 发送按钮
+        const sendBtn = document.getElementById('agent-send-btn');
+        const input = document.getElementById('agent-input');
+        if (sendBtn && input) {
+            sendBtn.addEventListener('click', () => {
+                const text = input.value.trim();
+                if (!text) return;
+                addMessageToChat('user', text);
+                const formData = new FormData();
+                formData.append('text', text);
+                sendAgentRequest(formData);
+                input.value = '';
+            });
+            input.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') sendBtn.click();
+            });
+        }
+        // 面板显示/隐藏
+        const agentPanel = document.getElementById('agent-panel');
+        const toggleAgentBtn = document.getElementById('toggle-agent-btn');
+        const closeAgentPanel = document.getElementById('close-agent-panel');
+        if (toggleAgentBtn && agentPanel) {
+            toggleAgentBtn.addEventListener('click', () => {
+                agentPanel.style.display = agentPanel.style.display === 'none' ? 'flex' : 'none';
+            });
+            closeAgentPanel.addEventListener('click', () => {
+                agentPanel.style.display = 'none';
+            });
+            agentPanel.style.display = 'none';
+        }
+    });
+})();
+</script>

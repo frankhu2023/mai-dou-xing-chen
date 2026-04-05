@@ -1,0 +1,75 @@
+{% extends 'xc_dahai/base.html' %}
+{% block title %}角色中心 - 松果·星辰大海{% endblock %}
+{% block content %}
+<div class="card glass-card p-3">
+    <h5><i class="fas fa-users me-2"></i>角色列表</h5>
+    <table class="table table-dark table-hover">
+        <thead><tr><th>角色</th><th>描述</th><th>用户数</th><th>操作</th></thead>
+        <tbody>
+            <tr><td>开发者</td><td>创建/编辑能力</td><td>3</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="developer">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="developer">用户分配</button></td></tr>
+            <tr><td>使用者</td><td>调用能力/启动流程</td><td>12</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="user">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="user">用户分配</button></td></tr>
+            <tr><td>管理者</td><td>全平台管理</td><td>2</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="admin">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="admin">用户分配</button></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- 权限配置模态框 -->
+<div class="modal fade" id="permModal" tabindex="-1">
+    <div class="modal-dialog"><div class="modal-content bg-dark text-white">
+        <div class="modal-header"><h5>权限配置</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body" id="permBody"></div>
+        <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button class="btn btn-primary" id="savePermBtn">保存</button></div>
+    </div></div>
+</div>
+
+<!-- 用户分配模态框 -->
+<div class="modal fade" id="userAssignModal" tabindex="-1">
+    <div class="modal-dialog"><div class="modal-content bg-dark text-white">
+        <div class="modal-header"><h5>用户分配</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <label>选择用户</label>
+            <select id="assignUserSelect" class="form-select">
+                <option value="张三">张三（设计院）</option>
+                <option value="李四">李四（地市管理员）</option>
+                <option value="王五">王五（网优）</option>
+            </select>
+            <label class="mt-2">数据范围（JSON）</label>
+            <input type="text" id="dataScope" class="form-control" placeholder='{"region": "十堰市"}'>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button class="btn btn-primary" id="saveUserAssignBtn">保存</button></div>
+    </div></div>
+</div>
+
+<script>
+    const permissions = {
+        developer: ['调用能力', '创建能力', '编辑自己能力'],
+        user: ['调用能力', '启动流程'],
+        admin: ['调用能力', '启动流程', '编辑流程', '查看所有数据', '管理角色']
+    };
+    let currentRole = null;
+
+    $('.assign-perm').click(function() {
+        currentRole = $(this).data('role');
+        const perms = permissions[currentRole] || [];
+        let html = '<p>权限列表：</p><ul>';
+        perms.forEach(p => html += `<li><input type="checkbox" checked disabled> ${p}</li>`);
+        html += '</ul>';
+        $('#permBody').html(html);
+        $('#permModal').modal('show');
+    });
+    $('#savePermBtn').click(() => { alert(`权限已保存（模拟）`); $('#permModal').modal('hide'); });
+
+    $('.assign-user').click(function() {
+        currentRole = $(this).data('role');
+        $('#assignUserSelect').val('李四');
+        $('#dataScope').val('{"region": "十堰市"}');
+        $('#userAssignModal').modal('show');
+    });
+    $('#saveUserAssignBtn').click(() => {
+        const user = $('#assignUserSelect').val();
+        const scope = $('#dataScope').val();
+        alert(`已为用户 ${user} 分配角色 ${currentRole}，数据范围：${scope}`);
+        $('#userAssignModal').modal('hide');
+    });
+</script>
+{% endblock %}

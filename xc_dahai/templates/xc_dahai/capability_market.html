@@ -1,0 +1,185 @@
+{% extends 'xc_dahai/base.html' %}
+{% block title %}能力货架 - 松果·星辰大海{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mt-3 mb-4">
+    <h2 class="text-white"><i class="fas fa-cubes me-2"></i>能力货架</h2>
+    <div class="d-flex gap-2">
+        <input type="text" id="searchInput" class="form-control bg-dark text-white border-0" placeholder="搜索能力..." style="width: 250px;">
+        <select id="categoryFilter" class="form-select bg-dark text-white border-0" style="width: 150px;">
+            <option value="all">全部分类</option>
+            <option value="地图">地图</option>
+            <option value="报表">报表</option>
+            <option value="图纸">图纸</option>
+            <option value="优化">优化</option>
+        </select>
+    </div>
+</div>
+
+<div id="capabilityGrid" class="row g-4">
+    <!-- 卡片会通过 JS 动态渲染 -->
+</div>
+
+<!-- 调用能力的模态框 -->
+<div class="modal fade" id="callModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark text-white">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" id="callModalTitle">调用能力</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="callModalBody">
+                <!-- 动态表单 -->
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="executeCapabilityBtn">执行</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Mock 能力数据
+const capabilities = [
+    { id: 1, name: "图纸设备提取", creator: "张三", calls: 234, rating: 4.8, category: "图纸", description: "从DXF/DWG自动提取设备清单", inputSchema: { type: "file", accept: ".dxf,.dwg" } },
+    { id: 2, name: "预算比对", creator: "李四", calls: 156, rating: 4.6, category: "图纸", description: "比对图纸设备与预算表数量", inputSchema: { type: "multi-file", files: ["图纸文件", "预算表Excel"] } },
+    { id: 3, name: "弱覆盖识别", creator: "王五", calls: 89, rating: 4.2, category: "优化", description: "基于MR数据识别弱覆盖栅格", inputSchema: { type: "file", accept: ".csv" } },
+    { id: 4, name: "站址推荐", creator: "赵六", calls: 45, rating: 4.0, category: "优化", description: "基于弱覆盖栅格推荐新站位置", inputSchema: { type: "text", fields: ["弱覆盖栅格GeoJSON URL"] } },
+    { id: 5, name: "覆盖仿真", creator: "孙七", calls: 32, rating: 3.9, category: "优化", description: "预测新建站覆盖效果", inputSchema: { type: "text", fields: ["站址经纬度", "天线挂高"] } }
+];
+
+// 获取能力（支持搜索和筛选）
+function getCapabilities(searchText, category) {
+    return new Promise((resolve) => {
+        let filtered = [...capabilities];
+        if (searchText) {
+            const lower = searchText.toLowerCase();
+            filtered = filtered.filter(c => c.name.toLowerCase().includes(lower) || c.creator.toLowerCase().includes(lower));
+        }
+        if (category && category !== 'all') {
+            filtered = filtered.filter(c => c.category === category);
+        }
+        setTimeout(() => resolve(filtered), 200);
+    });
+}
+
+// 调用能力模拟
+function callCapability(capabilityId, params) {
+    return new Promise((resolve) => {
+        console.log(`调用能力 ${capabilityId}，参数:`, params);
+        setTimeout(() => {
+            resolve({
+                status: "success",
+                data: {
+                    message: "能力调用成功（模拟）",
+                    result: { devices: [{ name: "吸顶天线", count: 60 }, { name: "板状天线", count: 20 }] }
+                }
+            });
+        }, 1500);
+    });
+}
+
+// 渲染卡片
+function renderCards(caps) {
+    const grid = $('#capabilityGrid');
+    grid.empty();
+    caps.forEach(cap => {
+        const stars = '★'.repeat(Math.floor(cap.rating)) + '☆'.repeat(5 - Math.floor(cap.rating));
+        const card = `
+            <div class="col-md-6 col-lg-4">
+                <div class="card h-100 glass-card">
+                    <div class="card-body">
+                        <h5 class="card-title">${escapeHtml(cap.name)}</h5>
+                        <p class="card-text small text-secondary">创造者：${escapeHtml(cap.creator)} | 调用次数：${cap.calls} | 评分：${stars}</p>
+                        <p class="card-text">${escapeHtml(cap.description)}</p>
+                        <button class="btn btn-outline-primary btn-sm me-2 call-capability" data-id="${cap.id}" data-name="${escapeHtml(cap.name)}" data-schema='${JSON.stringify(cap.inputSchema)}'>立即调用</button>
+                        <button class="btn btn-outline-secondary btn-sm view-detail" data-id="${cap.id}">查看详情</button>
+                        <button class="btn btn-outline-warning btn-sm float-end favorite-btn" data-id="${cap.id}"><i class="far fa-star"></i></button>
+                    </div>
+                </div>
+            </div>
+        `;
+        grid.append(card);
+    });
+}
+
+function escapeHtml(str) {
+    return str.replace(/[&<>]/g, function(m) {
+        if (m === '&') return '&amp;';
+        if (m === '<') return '&lt;';
+        if (m === '>') return '&gt;';
+        return m;
+    });
+}
+
+let currentCapability = null;
+
+// 加载能力列表
+function loadCapabilities() {
+    const search = $('#searchInput').val();
+    const category = $('#categoryFilter').val();
+    getCapabilities(search, category).then(renderCards);
+}
+
+// 绑定事件
+$(document).ready(function() {
+    loadCapabilities();
+
+    $('#searchInput').on('input', loadCapabilities);
+    $('#categoryFilter').on('change', loadCapabilities);
+
+    $(document).on('click', '.call-capability', function() {
+        const id = $(this).data('id');
+        const name = $(this).data('name');
+        const schema = $(this).data('schema');
+        currentCapability = { id, name, schema };
+        $('#callModalTitle').text(`调用能力：${name}`);
+        let formHtml = '';
+        if (schema.type === 'file') {
+            formHtml = `<div class="mb-3"><label class="form-label">上传文件</label><input type="file" class="form-control bg-dark text-white" id="capFile" accept="${schema.accept || ''}"></div>`;
+        } else if (schema.type === 'multi-file') {
+            formHtml = `<div class="mb-3"><label class="form-label">图纸文件</label><input type="file" class="form-control bg-dark text-white" id="file1"></div>
+                        <div class="mb-3"><label class="form-label">预算表Excel</label><input type="file" class="form-control bg-dark text-white" id="file2"></div>`;
+        } else if (schema.type === 'text') {
+            formHtml = schema.fields.map(f => `<div class="mb-3"><label class="form-label">${escapeHtml(f)}</label><input type="text" class="form-control bg-dark text-white" id="field_${f.replace(/\s/g, '')}" placeholder="请输入${escapeHtml(f)}"></div>`).join('');
+        }
+        $('#callModalBody').html(formHtml);
+        $('#callModal').modal('show');
+    });
+
+    $('#executeCapabilityBtn').click(function() {
+        const params = {};
+        if (currentCapability.schema.type === 'file') {
+            params.file = $('#capFile')[0].files[0]?.name || 'example.dxf';
+        } else if (currentCapability.schema.type === 'multi-file') {
+            params.file1 = $('#file1')[0].files[0]?.name || 'drawing.dxf';
+            params.file2 = $('#file2')[0].files[0]?.name || 'budget.xlsx';
+        } else if (currentCapability.schema.type === 'text') {
+            currentCapability.schema.fields.forEach(f => {
+                const fieldId = `#field_${f.replace(/\s/g, '')}`;
+                params[f] = $(fieldId).val();
+            });
+        }
+        const btn = $(this);
+        btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> 执行中...');
+        callCapability(currentCapability.id, params).then(res => {
+            alert(JSON.stringify(res.data, null, 2));
+            $('#callModal').modal('hide');
+        }).finally(() => {
+            btn.prop('disabled', false).text('执行');
+        });
+    });
+
+    $(document).on('click', '.favorite-btn', function() {
+        const id = $(this).data('id');
+        // 模拟收藏，可存储到 localStorage
+        alert(`能力 ${id} 已收藏（模拟）`);
+    });
+
+    $(document).on('click', '.view-detail', function() {
+        const id = $(this).data('id');
+        alert(`查看能力详情（能力ID: ${id}）\n详细文档和调用示例将在此展示。`);
+    });
+});
+</script>
+{% endblock %}

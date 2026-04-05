@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>湖北GIS – 自定义属性面板</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v9.0.0/ol.css">
+    <script src="https://cdn.jsdelivr.net/npm/ol@v9.0.0/dist/ol.js"></script>
+    <style>
+        /* 让页面占满全屏，去掉默认边距 */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+        /* 顶部属性面板 – 固定高度 80px */
+        #info-panel {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 80px;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            z-index: 1000;
+            padding: 10px 20px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            border-bottom: 2px solid #ffaa00;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+            pointer-events: none; /* 允许点击穿透到地图 */
+        }
+        /* 地图容器 – 占满剩余屏幕，从顶部 80px 开始 */
+        #map {
+            position: absolute;
+            top: 80px;
+            left: 0;
+            width: 100%;
+            height: calc(100% - 80px);
+        }
+        /* 可选的属性表格样式 */
+        .attr-table {
+            font-size: 14px;
+            color: #eee;
+        }
+        .attr-table td {
+            padding: 2px 8px;
+        }
+        .attr-table td:first-child {
+            font-weight: bold;
+            color: #ffaa00;
+        }
+    </style>
+</head>
+<body>
+    <div id="info-panel">
+        <div id="feature-info">点击地图上的要素，查看属性</div>
+    </div>
+    <div id="map"></div>
+
+    <script>
+        // 1. 初始化地图
+        const map = new ol.Map({
+            target: 'map',
+            layers: [
+                // 在线底图（OpenStreetMap）
+                new ol.layer.Tile({
+                    source: new ol.source.OSM()
+                }),
+                // 你自己的 WMS 图层（以 province 为例）
+                new ol.layer.Tile({
+                    source: new ol.source.TileWMS({
+                        url: 'http://127.0.0.1:8080/geoserver/hubei/wms',
+                        params: {
+                            'LAYERS': 'hubei:province',    // 替换为你的图层名
+                            'TILED': true,
+                            'VERSION': '1.1.1'
+                        },
+                        serverType: 'geoserver'
+                    })
+                })
+                // 你可以继续添加其他 WMS 图层，用逗号分隔
+            ],
+            view: new ol.View({
+                center: ol.proj.fromLonLat([112.5, 31.5]), // 湖北中心
+                zoom: 7
+            })
+        });
+
+        // 2. 添加点击事件，获取属性并显示在顶部面板
+        map.on('singleclick', function(evt) {
+            // 获取所有 WMS 图层（过滤出你的业务图层）
+            const wmsLayers = map.getLayers().getArray().filter(layer => 
+                layer instanceof ol.layer.Tile && layer.getSource() instanceof ol.source.TileWMS
+            );
+
+            if (wmsLayers.length === 0) return;
+
+            // 对每个 WMS 图层发起 GetFeatureInfo 请求
+            let featurePromises = wmsLayers.map(layer => {
+                const source = layer.getSource();
+                const url = source.getFeatureInfoUrl(
+                    evt.coordinate,
+                    map.getView().getResolution(),
+                    'EPSG:3857',   // 视图当前投影
+                    {
+                        'INFO_FORMAT': 'application/json',
+                        'QUERY_LAYERS': source.getParams()['LAYERS']
+                    }
+                );
+                if (!url) return Promise.resolve(null);
+                return fetch(url).then(resp => resp.json());
+            });
+
+            Promise.all(featurePromises).then(results => {
+                let html = '<table class="attr-table">';
+                let found = false;
+                results.forEach(result => {
+                    if (result && result.features && result.features.length > 0) {
+                        found = true;
+                        const props = result.features[0].properties;
+                        for (let key in props) {
+                            html += `<tr><td>${key}</td><td>${props[key]}</td></tr>`;
+                        }
+                    }
+                });
+                html += '</table>';
+                document.getElementById('feature-info').innerHTML = found ? html : '未获取到属性（点击位置无要素）';
+            }).catch(err => {
+                document.getElementById('feature-info').innerText = '请求出错';
+                console.error(err);
+            });
+        });
+    </script>
+</body>
+</html>

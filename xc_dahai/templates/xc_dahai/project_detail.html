@@ -1,0 +1,167 @@
+{% extends 'xc_dahai/base.html' %}
+{% block content %}
+<div class="card glass-card p-4">
+    <h2>项目详情</h2>
+    <p>项目ID: {{ view.kwargs.pk }}</p>
+    <div class="row mt-4">
+        <div class="col-md-6">
+            <h5>上传预算文件</h5>
+            <form id="budgetForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <select id="budgetType" class="form-select mb-2">
+                    <option value="distribution">分布预算</option>
+                    <option value="source">信源预算</option>
+                </select>
+                <input type="file" id="budgetFile" class="form-control mb-2" accept=".xlsx">
+                <button type="submit" class="btn btn-primary">上传</button>
+            </form>
+        </div>
+        <div class="col-md-6">
+            <h5>上传图纸</h5>
+            <form id="drawingForm" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="file" id="drawingFile" class="form-control mb-2" accept=".dxf,.dwg">
+                <button type="submit" class="btn btn-primary">上传</button>
+            </form>
+        </div>
+    </div>
+
+    <h5 class="mt-4">已上传文件</h5>
+    <div id="fileList">
+        <p class="text-secondary">暂无文件</p>
+    </div>
+    <button id="compareBtn" class="btn btn-success mt-3" disabled>开始比对</button>
+    <div id="compareResult" class="mt-4"></div>
+    <a href="/yusuan/workspace/" class="btn btn-secondary mt-3">返回工作台</a>
+</div>
+
+<script>
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+const csrftoken = getCookie('csrftoken');
+const projectId = {{ view.kwargs.pk }};
+
+// 加载文件列表
+function loadFiles() {
+    $.get(`/yusuan/api/projects/${projectId}/files/`)
+        .done(function(data) {
+            let html = '';
+            if (data.budget_files.length > 0) {
+                html += '<h6>预算文件</h6><ul>';
+                data.budget_files.forEach(f => {
+                    html += `<li>${f.file_type === 'distribution' ? '分布预算' : '信源预算'}: ${f.file_name} (${f.uploaded_at})</li>`;
+                });
+                html += '</ul>';
+            }
+            if (data.drawing_files.length > 0) {
+                html += '<h6>图纸文件</h6><ul>';
+                data.drawing_files.forEach(f => {
+                    html += `<li>${f.file_name} (${f.uploaded_at})</li>`;
+                });
+                html += '</ul>';
+            }
+            if (data.budget_files.length > 0 && data.drawing_files.length > 0) {
+                $('#compareBtn').prop('disabled', false);
+            }
+            $('#fileList').html(html || '<p>暂无文件</p>');
+        })
+        .fail(function() { console.error('加载文件列表失败'); });
+}
+
+// 上传预算文件
+$('#budgetForm').submit(function(e) {
+    e.preventDefault();
+    var formData = new FormData();
+    formData.append('file_type', $('#budgetType').val());
+    formData.append('file', $('#budgetFile')[0].files[0]);
+    $.ajax({
+        url: `/yusuan/api/projects/${projectId}/upload/budget/`,
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken},
+        data: formData,
+        processData: false,
+        contentType: false,
+        success: function() {
+            alert('上传成功');
+            loadFiles();
+            $('#budgetFile').val('');
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '上传失败');
+        }
+    });
+});
+
+// 上传图纸文件
+$('#drawingForm').submit(function(e) {
+    e.preventDefault();
+    var formData = new FormData();
+    formData.append('file', $('#drawingFile')[0].files[0]);
+    $.ajax({
+        url: `/yusuan/api/projects/${projectId}/upload/drawing/`,
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken},
+        data: formData,
+        processData: false,
+        contentType: false,
+        success: function() {
+            alert('上传成功');
+            loadFiles();
+            $('#drawingFile').val('');
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '上传失败');
+        }
+    });
+});
+
+// 开始比对
+$('#compareBtn').click(function() {
+    $(this).prop('disabled', true).text('比对中...');
+    $.ajax({
+        url: `/yusuan/api/projects/${projectId}/compare/`,
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken},
+        success: function(data) {
+            let tableRows = '';
+            data.differences.forEach(d => {
+                tableRows += `<tr>
+                    <td>${d.name}</td>
+                    <td>${d.budget_qty}</td>
+                    <td>${d.drawing_qty}</td>
+                    <td>${d.diff}</td>
+                    <td>${d.status}</td>
+                </tr>`;
+            });
+            $('#compareResult').html(`
+                <h5>比对结果</h5>
+                <table class="table table-dark table-striped">
+                    <thead><tr><th>设备/材料</th><th>预算数量</th><th>图纸数量</th><th>差异</th><th>状态</th></thead>
+                    <tbody>${tableRows}</tbody>
+                </table>
+                <a href="${data.report_url}" class="btn btn-primary">下载Excel报告</a>
+            `);
+            $('#compareBtn').prop('disabled', false).text('开始比对');
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '比对失败');
+            $('#compareBtn').prop('disabled', false).text('开始比对');
+        }
+    });
+});
+
+$(document).ready(loadFiles);
+</script>
+{% endblock %}

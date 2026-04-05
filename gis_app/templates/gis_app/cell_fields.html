@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>基站数据字段说明</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .back-link { margin-bottom: 20px; }
+        .back-link a { text-decoration: none; padding: 5px 10px; background: #007bff; color: white; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #f2f2f2; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+    </style>
+</head>
+<body>
+    <div class="back-link">
+        <a href="{{ next_url }}">← 返回报表</a>
+    </div>
+    <h1>基站数据表字段说明 (cell_measurements_new)</h1>
+    <table>
+        <thead>
+            <tr>
+                <th>字段名</th>
+                <th>中文名称</th>
+                <th>数据类型</th>
+                <th>允许为空</th>
+                <th>允许空白</th>
+                <th>帮助文本</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for field in fields %}
+            <tr>
+                <td>{{ field.name }}</td>
+                <td>{{ field.verbose_name }}</td>
+                <td>{{ field.type }}</td>
+                <td>{{ field.null|yesno:"是,否" }}</td>
+                <td>{{ field.blank|yesno:"是,否" }}</td>
+                <td>{{ field.help_text }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

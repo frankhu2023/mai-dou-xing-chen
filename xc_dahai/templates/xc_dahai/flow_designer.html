@@ -1,0 +1,269 @@
+{% extends 'xc_dahai/base.html' %}
+{% block title %}流程设计器 - 松果·星辰大海{% endblock %}
+{% block content %}
+<div class="row">
+    <div class="col-md-3">
+        <div class="card glass-card p-3">
+            <h5>工具箱</h5>
+            <div class="list-group">
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="start">⭕ 开始</div>
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="data">📊 数据源</div>
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="capability">⚙️ 能力调用</div>
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="decision">🔀 判断</div>
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="loop">🔄 循环</div>
+                <div class="list-group-item bg-dark text-white draggable-node" data-node="end">🏁 结束</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card glass-card p-3" id="canvasContainer">
+            <h5>流程画布</h5>
+            <canvas id="flowCanvas" width="800" height="500" style="background: #0a0f1f; border-radius: 12px; width:100%; height:auto; border:1px solid #2d3e50;"></canvas>
+            <div class="mt-3">
+                <button id="saveFlowBtn" class="btn btn-primary">保存流程</button>
+                <button id="clearCanvasBtn" class="btn btn-secondary">清空画布</button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card glass-card p-3" id="propertyPanel">
+            <h5>属性配置</h5>
+            <p class="text-secondary">点击画布中的节点进行配置</p>
+            <div id="propertyContent"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('flowCanvas');
+    const ctx = canvas.getContext('2d');
+    let width = 800, height = 500;
+    canvas.width = width;
+    canvas.height = height;
+
+    // 预定义数据源列表（模拟数据中心）
+    const dataSources = [
+        { id: 'ds_cell', name: '小区测量数据表' },
+        { id: 'ds_drawing', name: '图纸项目表' },
+        { id: 'ds_budget', name: '预算表' }
+    ];
+    // 预定义能力列表（模拟能力中心）
+    const capabilities = [
+        { id: 'cap_drawing_extract', name: '图纸设备提取' },
+        { id: 'cap_budget_compare', name: '预算比对' },
+        { id: 'cap_weak_coverage', name: '弱覆盖识别' }
+    ];
+
+    let nodes = [
+        { id: 1, type: 'start', x: 100, y: 50, label: '开始', w: 80, h: 40, config: {} },
+        { id: 2, type: 'data', x: 100, y: 140, label: '数据源: 小区测量数据表', w: 180, h: 40, config: { dataSourceId: 'ds_cell' } },
+        { id: 3, type: 'capability', x: 100, y: 240, label: '能力: 弱覆盖识别', w: 180, h: 40, config: { capabilityId: 'cap_weak_coverage' } },
+        { id: 4, type: 'decision', x: 100, y: 340, label: '覆盖良好?', w: 100, h: 60, config: {} },
+        { id: 5, type: 'end', x: 100, y: 440, label: '结束', w: 80, h: 40, config: {} }
+    ];
+
+    let edges = [
+        { from: 1, to: 2, condition: null },
+        { from: 2, to: 3, condition: null },
+        { from: 3, to: 4, condition: null },
+        { from: 4, to: 5, condition: '是' },
+        { from: 4, to: 3, condition: '否' }   // 循环回能力调用
+    ];
+
+    let selectedNodeId = null;
+
+    function drawNode(node) {
+        ctx.save();
+        ctx.font = '14px "Segoe UI", "Microsoft YaHei"';
+        ctx.fillStyle = '#e0e0e0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let x = node.x, y = node.y, w = node.w, h = node.h;
+        // 根据类型绘制不同颜色和形状
+        if (node.type === 'start' || node.type === 'end') {
+            ctx.fillStyle = '#2a6f8f';
+            ctx.beginPath();
+            ctx.ellipse(x + w/2, y + h/2, w/2, h/2, 0, 0, Math.PI*2);
+            ctx.fill();
+        } else if (node.type === 'data') {
+            ctx.fillStyle = '#27ae60';
+            ctx.fillRect(x, y, w, h);
+        } else if (node.type === 'capability') {
+            ctx.fillStyle = '#e67e22';
+            ctx.fillRect(x, y, w, h);
+        } else if (node.type === 'decision') {
+            ctx.fillStyle = '#9b59b6';
+            ctx.beginPath();
+            ctx.moveTo(x + w/2, y);
+            ctx.lineTo(x + w, y + h/2);
+            ctx.lineTo(x + w/2, y + h);
+            ctx.lineTo(x, y + h/2);
+            ctx.closePath();
+            ctx.fill();
+        } else {
+            ctx.fillStyle = '#3a6ea5';
+            ctx.fillRect(x, y, w, h);
+        }
+        ctx.fillStyle = 'white';
+        ctx.fillText(node.label, x + w/2, y + h/2);
+        ctx.strokeStyle = '#00d4ff';
+        ctx.strokeRect(x, y, w, h);
+        if (selectedNodeId === node.id) {
+            ctx.strokeStyle = '#ffaa00';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x-2, y-2, w+4, h+4);
+        }
+        ctx.restore();
+    }
+
+    function drawEdge(edge) {
+        const fromNode = nodes.find(n => n.id === edge.from);
+        const toNode = nodes.find(n => n.id === edge.to);
+        if (!fromNode || !toNode) return;
+        const fromX = fromNode.x + fromNode.w/2;
+        const fromY = fromNode.y + fromNode.h/2;
+        const toX = toNode.x + toNode.w/2;
+        const toY = toNode.y + toNode.h/2;
+        ctx.beginPath();
+        ctx.moveTo(fromX, fromY);
+        ctx.lineTo(toX, toY);
+        ctx.strokeStyle = '#00d4ff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        const angle = Math.atan2(toY - fromY, toX - fromX);
+        const arrowX = toX - 10 * Math.cos(angle);
+        const arrowY = toY - 10 * Math.sin(angle);
+        ctx.beginPath();
+        ctx.moveTo(arrowX, arrowY);
+        ctx.lineTo(arrowX - 5 * Math.cos(angle - Math.PI/6), arrowY - 5 * Math.sin(angle - Math.PI/6));
+        ctx.lineTo(arrowX - 5 * Math.cos(angle + Math.PI/6), arrowY - 5 * Math.sin(angle + Math.PI/6));
+        ctx.fillStyle = '#00d4ff';
+        ctx.fill();
+        if (edge.condition) {
+            const midX = (fromX + toX) / 2;
+            const midY = (fromY + toY) / 2;
+            ctx.fillStyle = '#ffaa66';
+            ctx.font = '12px monospace';
+            ctx.fillText(edge.condition, midX, midY - 5);
+        }
+    }
+
+    function redrawCanvas() {
+        ctx.clearRect(0, 0, width, height);
+        edges.forEach(edge => drawEdge(edge));
+        nodes.forEach(node => drawNode(node));
+    }
+
+    // 显示属性面板
+    function showProperties(node) {
+        const container = $('#propertyContent');
+        if (node.type === 'data') {
+            const currentDsId = node.config.dataSourceId || '';
+            let options = dataSources.map(ds => `<option value="${ds.id}" ${ds.id === currentDsId ? 'selected' : ''}>${ds.name}</option>`).join('');
+            container.html(`
+                <label>数据源</label>
+                <select class="form-select" id="nodeDataSource">${options}</select>
+                <button class="btn btn-sm btn-primary mt-2" id="updateDataSource">应用</button>
+            `);
+            $('#updateDataSource').click(() => {
+                const newDsId = $('#nodeDataSource').val();
+                const ds = dataSources.find(d => d.id === newDsId);
+                node.config.dataSourceId = newDsId;
+                node.label = `数据源: ${ds.name}`;
+                redrawCanvas();
+                showProperties(node);
+            });
+        } else if (node.type === 'capability') {
+            const currentCapId = node.config.capabilityId || '';
+            let options = capabilities.map(cap => `<option value="${cap.id}" ${cap.id === currentCapId ? 'selected' : ''}>${cap.name}</option>`).join('');
+            container.html(`
+                <label>能力</label>
+                <select class="form-select" id="nodeCapability">${options}</select>
+                <button class="btn btn-sm btn-primary mt-2" id="updateCapability">应用</button>
+            `);
+            $('#updateCapability').click(() => {
+                const newCapId = $('#nodeCapability').val();
+                const cap = capabilities.find(c => c.id === newCapId);
+                node.config.capabilityId = newCapId;
+                node.label = `能力: ${cap.name}`;
+                redrawCanvas();
+                showProperties(node);
+            });
+        } else {
+            container.html('<p class="text-secondary">暂无配置项</p>');
+        }
+    }
+
+    // 画布点击检测节点
+    canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const mouseX = (e.clientX - rect.left) * scaleX;
+        const mouseY = (e.clientY - rect.top) * scaleY;
+        let clickedNode = null;
+        for (let node of nodes) {
+            if (mouseX >= node.x && mouseX <= node.x + node.w && mouseY >= node.y && mouseY <= node.y + node.h) {
+                clickedNode = node;
+                break;
+            }
+        }
+        if (clickedNode) {
+            selectedNodeId = clickedNode.id;
+            showProperties(clickedNode);
+        } else {
+            selectedNodeId = null;
+            $('#propertyContent').html('<p class="text-secondary">点击画布中的节点进行配置</p>');
+        }
+        redrawCanvas();
+    });
+
+    // 拖拽添加节点
+    const draggables = document.querySelectorAll('.draggable-node');
+    draggables.forEach(el => {
+        el.setAttribute('draggable', 'true');
+        el.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', this.getAttribute('data-node'));
+        });
+    });
+    canvas.addEventListener('dragover', (e) => e.preventDefault());
+    canvas.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        let x = (e.clientX - rect.left) * scaleX;
+        let y = (e.clientY - rect.top) * scaleY;
+        const nodeType = e.dataTransfer.getData('text/plain');
+        let newNode = {
+            id: Date.now(),
+            type: nodeType,
+            x: x - 40,
+            y: y - 20,
+            label: { start: '开始', data: '数据源', capability: '能力调用', decision: '判断', loop: '循环', end: '结束' }[nodeType] || '节点',
+            w: nodeType === 'decision' ? 100 : (nodeType === 'data' || nodeType === 'capability' ? 160 : 80),
+            h: nodeType === 'decision' ? 60 : 40,
+            config: {}
+        };
+        nodes.push(newNode);
+        redrawCanvas();
+    });
+
+    $('#saveFlowBtn').click(() => {
+        const flowDef = JSON.stringify({ nodes, edges }, null, 2);
+        localStorage.setItem('flowDefinition', flowDef);
+        alert('流程已保存到 localStorage');
+    });
+    $('#clearCanvasBtn').click(() => {
+        if(confirm('清空画布？')) {
+            nodes = [];
+            edges = [];
+            selectedNodeId = null;
+            $('#propertyContent').html('<p class="text-secondary">点击画布中的节点进行配置</p>');
+            redrawCanvas();
+        }
+    });
+
+    redrawCanvas();
+</script>
+{% endblock %}

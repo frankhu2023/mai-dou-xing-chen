@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{ region_name }} 网络质量报表</title>
+    {% load static %}
+    <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
+    <script src="{% static 'js/echarts.min.js' %}"></script>
+    <script src="{% static 'js/jquery.min.js' %}"></script>
+    <style>
+        /* 所有原有样式保持不变 */
+        body { padding: 20px; background: #f5f5f5; }
+        .container-fluid { max-width: 1600px; }
+        .card { margin-bottom: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .card-header { background: #fff; font-weight: bold; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; }
+        .chart-container { height: 200px; margin-top: 10px; }
+        .stats-card { background: #fff; padding: 15px; border-radius: 8px; text-align: center; }
+        .stats-card .value { font-size: 24px; font-weight: bold; }
+        .stats-card .label { font-size: 14px; color: #666; }
+        .filter-bar { background: #fff; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+        .nav-tabs { margin-bottom: 20px; }
+        .tab-pane { padding: 20px 0; }
+        .operator-chart-title { font-size: 16px; font-weight: bold; margin-top: 15px; margin-bottom: 5px; }
+        .operator-chart-title:first-child { margin-top: 0; }
+        .btn-group-sm .btn { padding: 0.25rem 0.5rem; font-size: 0.875rem; }
+        #scale-chart { height: 400px; width: 100%; }
+    </style>
+</head>
+<body>
+<div class="container-fluid">
+    <div class="filter-bar">
+        <a href="/gis/map/" class="btn btn-secondary" style="margin-right: 10px;">← 返回地图</a>
+        <h4 style="margin:0;">{{ region_name }}</h4>
+        <select id="month-select" class="form-select" style="width:150px;">
+            {% for m in months %}
+                <option value="{{ m }}" {% if m == current_month %}selected{% endif %}>{{ m|slice:":4" }}年{{ m|slice:"4:6" }}月</option>
+            {% endfor %}
+        </select>
+        <div class="btn-group" role="group">
+            <button type="button" class="btn {% if network == '4G' %}btn-primary{% else %}btn-outline-primary{% endif %} network-btn" data-network="4G">4G</button>
+            <button type="button" class="btn {% if network == '5G' %}btn-primary{% else %}btn-outline-primary{% endif %} network-btn" data-network="5G">5G</button>
+        </div>
+        <a href="{% url 'cell-fields' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-info" target="_blank">字段说明</a>
+        <button id="toggle-agent-btn" class="btn btn-primary" style="margin-left: auto;">🤖 智能助手</button>
+    </div>
+
+    <!-- 运营商卡片 -->
+    <div class="row mb-4" id="stats-cards-container"></div>
+
+    <!-- 标签页导航 -->
+    <ul class="nav nav-tabs" id="reportTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="scale-tab" data-bs-toggle="tab" data-bs-target="#scale" type="button" role="tab" aria-controls="scale" aria-selected="false" data-tab="scale">规模</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="quality-tab" data-bs-toggle="tab" data-bs-target="#quality" type="button" role="tab" aria-controls="quality" aria-selected="false" data-tab="quality">质量</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="frequency-tab" data-bs-toggle="tab" data-bs-target="#frequency" type="button" role="tab" aria-controls="frequency" aria-selected="false" data-tab="frequency">频段分布</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="share-tab" data-bs-toggle="tab" data-bs-target="#share" type="button" role="tab" aria-controls="share" aria-selected="false" data-tab="share">电联重耕共享</button>
+        </li>
+
+        {% if level != 'county' %}
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="ranking-tab" data-bs-toggle="tab" data-bs-target="#ranking" type="button" role="tab" aria-controls="ranking" aria-selected="false" data-tab="ranking">
+                {% if level == 'province' %}全省区县规模排序{% else %}全市区县规模排序{% endif %}
+            </button>
+        </li>
+        {% endif %}
+        
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="band-share-tab" data-bs-toggle="tab" data-bs-target="#band-share" type="button" role="tab" aria-controls="band-share" aria-selected="false">电联800M/900M共享分析</button>
+        </li>
+    </ul>
+
+    <!-- 标签页内容 -->
+    <div class="tab-content" id="reportTabsContent">
+        <!-- 规模标签页 -->
+        <div class="tab-pane fade" id="scale" role="tabpanel" aria-labelledby="scale-tab">
+            <div class="row">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-header">
+                            <span>运营商小区数对比（层级明细）</span>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-primary active" id="table-mode-btn">表格模式</button>
+                                <button type="button" class="btn btn-outline-primary" id="chart-mode-btn">图表模式</button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div id="scale-table-container">
+                                <table class="table table-striped table-hover">
+                                    <thead>
+                                            <th>区域</th>
+                                            <th>移动</th>
+                                            <th>联通</th>
+                                            <th>电信</th>
+                                            <th>总计</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr class="table-primary">
+                                            <td><strong>{{ region_name }}（合计）</strong></td>
+                                            <td>
+                                                <strong>{{ total_mobile }}</strong>
+                                                {% if missing_geom_mobile %} (缺经纬度 {{ missing_geom_mobile }}){% endif %}
+                                            </td>
+                                            <td>
+                                                <strong>{{ total_unicom }}</strong>
+                                                {% if missing_geom_unicom %} (缺经纬度 {{ missing_geom_unicom }}){% endif %}
+                                            </td>
+                                            <td>
+                                                <strong>{{ total_telecom }}</strong>
+                                                {% if missing_geom_telecom %} (缺经纬度 {{ missing_geom_telecom }}){% endif %}
+                                            </td>
+                                            <td><strong>{{ total_mobile|add:total_unicom|add:total_telecom }}</strong></td>
+                                        </tr>
+                                        {% if level != 'county' %}
+                                            {% for sub in sub_regions %}
+                                            <tr>
+                                                <td>{{ sub.name }}</td>
+                                                <td>{{ sub.cells.移动 }}</td>
+                                                <td>{{ sub.cells.联通 }}</td>
+                                                <td>{{ sub.cells.电信 }}</td>
+                                                <td>{{ sub.total }}</td>
+                                            </tr>
+                                            {% empty %}
+                                            <tr>
+                                                <td colspan="5" class="text-center">
+                                                    {% if level == 'province' %}暂无地市数据
+                                                    {% elif level == 'city' %}暂无区县数据
+                                                    {% else %}暂无数据{% endif %}
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        {% endif %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="scale-chart-container" style="display:none;">
+                                <div id="scale-chart" style="height:400px; width:100%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 质量标签页 -->
+        <div class="tab-pane fade" id="quality" role="tabpanel" aria-labelledby="quality-tab">
+            <div class="row mb-3" id="quality-scores">
+                <div class="col-md-4">
+                    <div class="stats-card" id="score-mobile">
+                        <div class="value">--</div>
+                        <div class="label">移动质量得分</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stats-card" id="score-unicom">
+                        <div class="value">--</div>
+                        <div class="label">联通质量得分</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stats-card" id="score-telecom">
+                        <div class="value">--</div>
+                        <div class="label">电信质量得分</div>
+                    </div>
+                </div>
+                <div class="bg-light p-2 mb-3 rounded">
+                    <div class="row text-center small">
+                        <div class="col-3"><span class="badge bg-success">优</span> ≤ 10%<br>10分</div>
+                        <div class="col-3"><span class="badge bg-info">良</span> 10% ~ 30%<br>6分</div>
+                        <div class="col-3"><span class="badge bg-warning">中</span> 30% ~ 50%<br>3分</div>
+                        <div class="col-3"><span class="badge bg-danger">差</span> > 50%<br>0分</div>
+                    </div>                    
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">弱覆盖比例分布（1%步长）</div>
+                <div class="card-body">
+                    <div class="operator-chart-title" style="color:#00aa00;">移动</div>
+                    <div id="histogram-chart-mobile" class="chart-container" style="height:200px;"></div>
+                    <div class="operator-chart-title" style="color:#ff0000;">联通</div>
+                    <div id="histogram-chart-unicom" class="chart-container" style="height:200px;"></div>
+                    <div class="operator-chart-title" style="color:#0000bf;">电信</div>
+                    <div id="histogram-chart-telecom" class="chart-container" style="height:200px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 频段分布标签页 -->
+        <div class="tab-pane fade" id="frequency" role="tabpanel" aria-labelledby="frequency-tab">
+            <div class="row">
+                {% for mnc, name in operator_names.items %}
+                    {% if mnc != 'other' %}
+                    <div class="col-md-4">
+                        <div class="card">
+                            <div class="card-header">{{ name }} 频段分布</div>
+                            <div class="card-body">
+                                <div id="band-chart-{{ mnc }}" class="chart-container" style="height:300px;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- 电联重耕共享标签页 -->
+        <div class="tab-pane fade" id="share" role="tabpanel" aria-labelledby="share-tab">
+            <div class="row">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-header">电联重耕共享指标</div>
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-striped" style="font-size:0.9rem;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>频段</th>
+                                            <th>电信小区数 (4G/5G)</th>
+                                            <th>联通小区数 (4G/5G)</th>
+                                            <th>共享基站数 (4G/5G)</th>
+                                            <th>重耕比例 (电信/联通)</th>
+                                            <th>共享比例 (电信/联通)</th>
+                                            <th>设备归属</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for row in share_rows %}
+                                        <tr>
+                                            <td>{{ row.band }}</td>
+                                            <td>{{ row.telecom_cells }}</td>
+                                            <td>{{ row.unicom_cells }}</td>
+                                            <td>{{ row.shared_cells }}</td>
+                                            <td>{{ row.reform_str }}</td>
+                                            <td>{{ row.share_str }}</td>
+                                            <td>{{ row.owner }}</td>
+                                        </tr>
+                                        {% empty %}
+                                        <tr><td colspan="7" class="text-center">暂无共享数据</td></tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p class="text-muted mt-2 small">
+                                <br/>- 共享比例格式：<br>- <strong>电信侧共享的(4G),(5G) / 联通侧(4G),(5G)</strong>。
+                                <br/>- <strong>800M</strong>（电信归属）：电信侧不显示共享比例，联通侧显示4G和5G共享比例。
+                                <br/>- <strong>900M</strong>（联通归属）：联通侧不显示共享比例，电信侧显示4G和5G共享比例。
+                                <br/>- <strong>双方共享频段</strong>（1800M、2.1G、3.5G）：共享比例基于本运营商总小区数（4G+5G）计算。
+                                <br/>- <strong>重耕比例</strong>：800M/900M为5G/4G，2.1G为5G/(4G+5G)，1800M/3.5G无重耕。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 区县规模排序标签页（仅在省级和市级显示） -->
+        {% if level != 'county' %}
+        <div class="tab-pane fade" id="ranking" role="tabpanel" aria-labelledby="ranking-tab">
+            <div class="card">
+                <div class="card-header">
+                    {% if level == 'province' %}全省区县规模排序{% else %}全市区县规模排序{% endif %}（按移动/电信比例升序）
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive" id="ranking-table-container" style="max-height: 600px; overflow-y: auto;">
+                        <table class="table table-striped table-hover" id="ranking-table">
+                            <thead>
+                                <tr>
+                                    <th>排名</th>
+                                    <th>区县</th>
+                                    <th>移动小区数</th>
+                                    <th>电信小区数</th>
+                                    <th>移动/电信比例 (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ranking-tbody"></tbody>
+                        </table>
+                    </div>
+                    <div id="ranking-loading" style="text-align: center; display: none;">加载更多...</div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- 电联800M/900M分析标签页（动态内容） -->
+        <div class="tab-pane fade" id="band-share" role="tabpanel" aria-labelledby="band-share-tab">
+            <!-- 内容将由JavaScript根据层级动态填充 -->
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+<script>
+    // 全局错误捕获
+    window.addEventListener('error', function(e) {
+        console.error('全局错误:', e.error || e.message, e.error ? e.error.stack : '');
+    });
+
+    // 从后端传递的数据
+    var operatorStats = JSON.parse('{{ operator_stats_json|escapejs }}');
+    var histogramData = JSON.parse('{{ histogram_data_json|escapejs }}');
+    var qualityStats = JSON.parse('{{ quality_stats_json|escapejs }}');
+    var operatorNames = JSON.parse('{{ operator_names_json|escapejs }}');
+    var subRegionsData = {{ sub_regions|safe }};
+    var countyRankingData = {{ county_ranking|safe }};
+    var rankingWindowSize = 16;
+    var rankingCurrentIndex = 0;
+
+    var operatorOrder = ['0', '1', '11'];
+    var filteredOperatorNames = {};
+    operatorOrder.forEach(function(mnc) {
+        filteredOperatorNames[mnc] = operatorNames[mnc];
+    });
+
+    // ---------- 通用函数 ----------
+    function getUrlParams() {
+        var params = new URLSearchParams(window.location.search);
+        return {
+            month: params.get('month'),
+            network: params.get('network'),
+            tab: params.get('tab') || 'scale'
+        };
+    }
+
+    function updateUrlParam(key, value) {
+        var url = new URL(window.location);
+        url.searchParams.set(key, value);
+        history.replaceState({}, '', url);
+    }
+
+    function navigateWithCurrentState() {
+        var month = $('#month-select').val();
+        var network = $('.network-btn.active').data('network');
+        var params = getUrlParams();
+        window.location.href = '?month=' + month + '&network=' + network + '&tab=' + params.tab;
+    }
+
+    function activateTabFromUrl() {
+        var params = getUrlParams();
+        var tabId = params.tab;
+        var tabButton = document.querySelector(`.nav-link[data-tab="${tabId}"]`);
+        if (tabButton) {
+            var tab = new bootstrap.Tab(tabButton);
+            tab.show();
+        }
+    }
+
+    // 从 Django 模板传递的层级和代码
+    const currentLevel = '{{ level }}';      // 'province', 'city', 'county'
+    const currentCode = '{{ code }}';        // 区域代码
+    const month = '{{ current_month }}';
+    const network = '{{ network }}';
+    const cityId = currentLevel === 'city' ? currentCode : null;
+    const countyId = currentLevel === 'county' ? currentCode : null;
+
+    // 上下文（供智能助手使用）
+    window.currentContext = {
+        page: 'report',
+        level: currentLevel,
+        code: currentCode,
+        regionName: '{{ region_name }}',
+        network: network,
+        month: month,
+        tab: getUrlParams().tab || 'scale'
+    };
+
+    // 更新上下文的 tab
+    document.querySelectorAll('#reportTabs .nav-link').forEach(tab => {
+        tab.addEventListener('shown.bs.tab', function (e) {
+            window.currentContext.tab = e.target.getAttribute('data-tab');
+        });
+    });
+
+    // ---------- 规模标签页 ----------
+    function renderStatsCards() {
+        var container = document.getElementById('stats-cards-container');
+        container.innerHTML = '';
+        operatorOrder.forEach(function(mnc) {
+            var stats = operatorStats[mnc] || {};
+            var cellCount = stats.cell_count || 0;
+            var name = filteredOperatorNames[mnc] || mnc;
+            container.innerHTML += `
+                <div class="col-md-4">
+                    <div class="stats-card">
+                        <div class="value">${cellCount}</div>
+                        <div class="label">${name} 小区数</div>
+                    </div>
+                </div>                
+            `;
+        });
+    }
+
+    function renderScaleChart() {
+        if (!subRegionsData || subRegionsData.length === 0) {
+            $('#scale-chart').html('<div class="text-center">暂无下级区域数据</div>');
+            return;
+        }
+        var xAxisData = subRegionsData.map(item => item.name);
+        var series = [
+            { name: '移动', type: 'bar', data: subRegionsData.map(item => item.cells['移动'] || 0), color: '#00aa00' },
+            { name: '联通', type: 'bar', data: subRegionsData.map(item => item.cells['联通'] || 0), color: '#ff0000' },
+            { name: '电信', type: 'bar', data: subRegionsData.map(item => item.cells['电信'] || 0), color: '#0000ff' }
+        ];
+        var option = {
+            tooltip: {
+                trigger: 'axis',
+                axisPointer: { type: 'shadow' },
+                formatter: function(params) {
+                    let res = params[0].axisValue + '<br/>';
+                    for (let i = 0; i < params.length; i++) {
+                        let op = params[i].seriesName;
+                        let val = params[i].value;
+                        let prevVal = 0;
+                        let region = subRegionsData.find(r => r.name === params[i].axisValue);
+                        if (region && region.prev_cells && region.prev_cells[op] !== undefined) {
+                            prevVal = region.prev_cells[op];
+                        }
+                        res += `${op}: ${val} (上月 ${prevVal})<br/>`;
+                    }
+                    return res;
+                }
+            },
+            legend: { data: ['移动', '联通', '电信'] },
+            xAxis: { type: 'category', data: xAxisData, axisLabel: { rotate: 45, interval: 0, fontSize: 10 } },
+            yAxis: { type: 'value', name: '小区数' },
+            series: series,
+            grid: { bottom: '15%', top: '10%', left: '10%', right: '10%', containLabel: true }
+        };
+        var chartDom = document.getElementById('scale-chart');
+        if (!chartDom) return;
+        var existingChart = echarts.getInstanceByDom(chartDom);
+        if (existingChart) existingChart.dispose();
+        var myChart = echarts.init(chartDom);
+        myChart.setOption(option);
+        window.addEventListener('resize', function() { myChart.resize(); });
+    }
+
+    $(document).ready(function() {
+        $('#scale-table-container').show();
+        $('#scale-chart-container').hide();
+
+        $('#table-mode-btn').click(function() {
+            $(this).addClass('active');
+            $('#chart-mode-btn').removeClass('active');
+            $('#scale-table-container').show();
+            $('#scale-chart-container').hide();
+        });
+        $('#chart-mode-btn').click(function() {
+            $(this).addClass('active');
+            $('#table-mode-btn').removeClass('active');
+            $('#scale-table-container').hide();
+            $('#scale-chart-container').show();
+            renderScaleChart();
+        });
+    });
+
+    // ---------- 质量标签页 ----------
+    function calculateQualityScore(histogram) {
+        if (!histogram) return null;
+        let totalCells = 0;
+        let sumScore = 0;
+        for (let i = 0; i <= 100; i++) {
+            let count = histogram[i] || 0;
+            if (count === 0) continue;
+            totalCells += count;
+            let score = 0;
+            if (i <= 10) score = 10;
+            else if (i <= 30) score = 6;
+            else if (i <= 50) score = 3;
+            else score = 0;
+            sumScore += score * count;
+        }
+        if (totalCells === 0) return null;
+        let avgScore = sumScore / totalCells;
+        return avgScore.toFixed(1);
+    }
+
+    function renderSingleHistogram(containerId, opName, color) {
+        var chartDom = document.getElementById(containerId);
+        if (!chartDom) return;
+        var existing = echarts.getInstanceByDom(chartDom);
+        if (existing) existing.dispose();
+        var chart = echarts.init(chartDom);
+        var hist = histogramData[opName];
+        if (!hist) {
+            chart.setOption({ title: { text: '无数据', left: 'center', top: 'center' } });
+            return;
+        }
+        var xAxisData = [];
+        var seriesData = [];
+        for (var i = 0; i <= 100; i++) {
+            xAxisData.push(i + '%');
+            seriesData.push(hist[i] || 0);
+        }
+        chart.setOption({
+            tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+            xAxis: { type: 'category', data: xAxisData, axisLabel: { rotate: 45, interval: 10 } },
+            yAxis: { type: 'value', name: '小区数' },
+            series: [{
+                name: opName,
+                type: 'bar',
+                data: seriesData,
+                itemStyle: { color: color },
+                barWidth: '80%'
+            }],
+            grid: { bottom: '20%' }
+        });
+    }
+
+    function renderHistogramCharts() {
+        renderSingleHistogram('histogram-chart-mobile', '移动', '#00aa00');
+        renderSingleHistogram('histogram-chart-unicom', '联通', '#ff0000');
+        renderSingleHistogram('histogram-chart-telecom', '电信', '#0000bf');
+
+        var mobileScore = calculateQualityScore(histogramData['移动']);
+        var unicomScore = calculateQualityScore(histogramData['联通']);
+        var telecomScore = calculateQualityScore(histogramData['电信']);
+        if (mobileScore !== null) $('#score-mobile .value').text(mobileScore);
+        if (unicomScore !== null) $('#score-unicom .value').text(unicomScore);
+        if (telecomScore !== null) $('#score-telecom .value').text(telecomScore);
+    }
+
+    // ---------- 频段分布标签页 ----------
+    function renderBandCharts() {
+        {% for mnc, name in operator_names.items %}
+            {% if mnc != 'other' %}
+            (function() {
+                var stats = operatorStats['{{ mnc }}'];
+                if (!stats || !stats.band_categories || !stats.band_series) return;
+                var chartDom = document.getElementById('band-chart-{{ mnc }}');
+                if (!chartDom) return;
+                var existing = echarts.getInstanceByDom(chartDom);
+                if (existing) existing.dispose();
+                var chart = echarts.init(chartDom);
+                
+                var series = stats.band_series.map(function(s) {
+                    var color = '#888888';
+                    if (s.range) {
+                        if (s.range === 'low') color = '#00aa00';
+                        else if (s.range === 'mid') color = '#0000ff';
+                        else if (s.range === 'high') color = '#ff0000';
+                    }
+                    return {
+                        name: s.name,
+                        type: 'bar',
+                        stack: 'total',
+                        data: s.data,
+                        itemStyle: { color: color },
+                        barWidth: '70%'
+                    };
+                });
+
+                var option = {
+                    tooltip: {
+                        trigger: 'axis',
+                        axisPointer: { type: 'shadow' },
+                        formatter: function(params) {
+                            var res = params[0].axisValue + '<br/>';
+                            params.forEach(function(p) {
+                                if (p.value > 0) {
+                                    res += p.marker + p.seriesName + ': ' + p.value + '<br/>';
+                                }
+                            });
+                            return res;
+                        }
+                    },
+                    grid: { left: '10%', right: '5%', bottom: '20%', top: '10%' },
+                    xAxis: {
+                        type: 'category',
+                        data: stats.band_categories,
+                        axisLabel: { rotate: 45, interval: 0, fontSize: 10 }
+                    },
+                    yAxis: { type: 'value', name: '小区数' },
+                    series: series
+                };
+                chart.setOption(option);
+                chart.resize();
+            })();
+            {% endif %}
+        {% endfor %}
+    }
+
+    // ---------- 全省区县规模排序 ----------
+    function loadRankingBatch() {
+        var tbody = $('#ranking-tbody');
+        var loadingDiv = $('#ranking-loading');
+        var endIndex = Math.min(rankingCurrentIndex + rankingWindowSize, countyRankingData.length);
+        for (var i = rankingCurrentIndex; i < endIndex; i++) {
+            var item = countyRankingData[i];
+            var ratioDisplay = (item.ratio !== null) ? item.ratio.toFixed(2) : '—';
+            var row = `
+                <tr>
+                    <td>${item.rank}</td>
+                    <td>${item.name}</td>
+                    <td>${item.mobile}</td>
+                    <td>${item.telecom}</td>
+                    <td>${ratioDisplay}</td>
+                </tr>
+            `;
+            tbody.append(row);
+        }
+        rankingCurrentIndex = endIndex;
+        if (rankingCurrentIndex >= countyRankingData.length) {
+            loadingDiv.hide();
+        } else {
+            loadingDiv.show();
+        }
+    }
+
+    // 初始化排序标签页滚动加载
+    $('#ranking-table-container').on('scroll', function() {
+        var container = $(this);
+        if (container.scrollTop() + container.innerHeight() >= container[0].scrollHeight - 10) {
+            if (rankingCurrentIndex < countyRankingData.length) {
+                loadRankingBatch();
+            }
+        }
+    });
+
+    function initRankingTab() {
+        if (rankingCurrentIndex === 0 && countyRankingData.length > 0) {
+            loadRankingBatch();
+        }
+    }
+
+    // ---------- 电联800M/900M分析（省级/市级/区县级）----------
+    let bandShareContainer = document.getElementById('band-share');
+
+    // 省级：显示统计卡片（汇总各地市数据）
+    if (currentLevel === 'province') {
+        bandShareContainer.innerHTML = `
+            <div class="card">
+                <div class="card-header">全省电联800M/900M共享分析</div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h5>800M 频段（电信归属）</h5>
+                            <div id="stats-800m-province" class="mt-2"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <h5>900M 频段（联通归属）</h5>
+                            <div id="stats-900m-province" class="mt-2"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        // 加载省级汇总数据
+        fetch(`/gis/api/province-band-share-summary/?month=${month}&network=${network}`)
+            .then(res => res.json())
+            .then(data => {
+                const renderStats = (band, stats) => {
+                    const container = document.getElementById(`stats-${band}-province`);
+                    if (!container) return;
+                    const total = stats.unicom_dominant + stats.balanced + stats.telecom_dominant;
+                    let effectiveRate = 0;
+                    if (total > 0) {
+                        if (band === '800m') {
+                            effectiveRate = ((stats.unicom_dominant + stats.balanced) / total * 100).toFixed(1);
+                        } else {
+                            effectiveRate = ((stats.balanced + stats.telecom_dominant) / total * 100).toFixed(1);
+                        }
+                    }
+                    container.innerHTML = `
+                        <div class="d-flex justify-content-around">
+                            <div class="badge bg-secondary">联通主导: ${stats.unicom_dominant}</div>
+                            <div class="badge bg-success">均衡: ${stats.balanced}</div>
+                            <div class="badge bg-primary">电信主导: ${stats.telecom_dominant}</div>
+                        </div>
+                        <div class="text-center mt-2">
+                            <span class="badge bg-info">有效共享率: ${effectiveRate}%</span>
+                        </div>
+                    `;
+                };
+                renderStats('800m', data['800M']);
+                renderStats('900m', data['900M']);
+            })
+            .catch(err => console.error('加载省级统计数据失败', err));
+    } 
+    else {
+        // 市级或区县级：显示图表容器
+        bandShareContainer.innerHTML = `
+            <div class="card">
+                <div class="card-header">
+                    <ul class="nav nav-tabs card-header-tabs" id="band-subtab" role="tablist">
+                        <li class="nav-item">
+                            <button class="nav-link active" id="band-800m-tab" data-bs-toggle="tab" data-bs-target="#band-800m-pane" type="button" role="tab">800M（联通/电信比例）</button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link" id="band-900m-tab" data-bs-toggle="tab" data-bs-target="#band-900m-pane" type="button" role="tab">900M（电信/联通比例）</button>
+                        </li>
+                    </ul>
+                </div>
+                <div class="card-body">
+                    <div class="tab-content" id="band-subtab-content">
+                        <div class="tab-pane fade show active" id="band-800m-pane" role="tabpanel">
+                            <div id="chart-800m" style="width:100%; height:600px;"></div>
+                            <div id="stats-800m" class="mt-3"></div>
+                        </div>
+                        <div class="tab-pane fade" id="band-900m-pane" role="tabpanel">
+                            <div id="chart-900m" style="width:100%; height:600px;"></div>
+                            <div id="stats-900m" class="mt-3"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        // 定义 loadBandShare 函数（支持 city_id 或 county_id）
+        function loadBandShare(band, containerId, statsId, ratioType) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            container.innerHTML = '<div class="text-center p-5">正在加载数据，请稍候...</div>';
+            
+            let params = new URLSearchParams();
+            params.append('month', month);
+            params.append('network', network);
+            params.append('band', band);
+            params.append('ratio_type', ratioType);
+            if (cityId) params.append('city_id', cityId);
+            if (countyId) params.append('county_id', countyId);
+            
+            const url = `/gis/api/city-band-share-data/?${params.toString()}`;
+            console.log(`请求 ${band} 数据:`, url);
+            
+            fetch(url)
+                .then(res => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
+                })
+                .then(data => {
+                    console.log(`${band} 数据接收完成，小区数量:`, data.cell_ids?.length);
+                    if (!data.cell_ids || data.cell_ids.length === 0) {
+                        container.innerHTML = '<div class="alert alert-info">该频段暂无共享小区数据</div>';
+                        if (data.stats) {
+                            let statsHtml = `
+                                <div class="d-flex justify-content-around mt-2">
+                                    <div class="badge bg-secondary">联通主导: ${data.stats.unicom_dominant}</div>
+                                    <div class="badge bg-success">均衡: ${data.stats.balanced}</div>
+                                    <div class="badge bg-primary">电信主导: ${data.stats.telecom_dominant}</div>
+                                </div>
+                            `;
+                            const total = data.stats.unicom_dominant + data.stats.balanced + data.stats.telecom_dominant;
+                            let effectiveRate = 0;
+                            if (total > 0) {
+                                if (band === '800M') {
+                                    effectiveRate = ((data.stats.unicom_dominant + data.stats.balanced) / total * 100).toFixed(1);
+                                } else {
+                                    effectiveRate = ((data.stats.balanced + data.stats.telecom_dominant) / total * 100).toFixed(1);
+                                }
+                            }
+                            statsHtml += `<div class="text-center mt-2"><span class="badge bg-info">有效共享率: ${effectiveRate}%</span></div>`;
+                            document.getElementById(statsId).innerHTML = statsHtml;
+                        }
+                        return;
+                    }
+                    
+                    container.innerHTML = '';
+                    const chartDom = document.createElement('div');
+                    chartDom.style.width = '100%';
+                    chartDom.style.height = '600px';
+                    container.appendChild(chartDom);
+                    
+                    const chart = echarts.init(chartDom);
+                    
+                    const cappedRatios = data.ratios.map(r => Math.max(0.01, Math.min(100, r)));
+                    
+                    const tooltipFormatter = function(params) {
+                        if (!params || params.length === 0) return '';
+                        const idx = params[0].dataIndex;
+                        const cellId = data.cell_ids[idx];
+                        const telecom = data.telecom[idx];
+                        const unicom = data.unicom[idx];
+                        const ratio = data.ratios[idx];
+                        return `<strong>小区ID: ${cellId}</strong><br/>
+                                电信采样点: ${telecom}<br/>
+                                联通采样点: ${unicom}<br/>
+                                比例: ${ratio.toFixed(4)}`;
+                    };
+                    
+                    const option = {
+                        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: tooltipFormatter },
+                        legend: { data: ['电信采样点', '联通采样点', '比例（截断至 0.01~100）'], left: 'left' },
+                        xAxis: { type: 'category', data: data.cell_ids, show: false },
+                        yAxis: [
+                            { type: 'log', name: '采样点数 (对数坐标)', logBase: 10, axisLabel: { formatter: function(v) { if (v===1) return '1'; if (v===10) return '10'; if (v===100) return '100'; if (v===1000) return '1k'; if (v===10000) return '10k'; return v; } } },
+                            { type: 'log', name: '比例 (对数坐标)', logBase: 10, min: 0.01, max: 100, axisLabel: { formatter: function(v) { if (v===0.01) return '0.01'; if (v===0.1) return '0.1'; if (v===1) return '1'; if (v===10) return '10'; if (v===100) return '100'; return v; } } }
+                        ],
+                        series: [
+                            { name: '电信采样点', type: 'bar', data: data.telecom, color: 'darkblue', barGap: 0.2, barWidth: '40%', yAxisIndex: 0 },
+                            { name: '联通采样点', type: 'bar', data: data.unicom, color: 'red', barWidth: '40%', yAxisIndex: 0 },
+                            { name: '比例（截断至 0.01~100）', type: 'line', data: cappedRatios, color: 'green', symbol: 'none', lineStyle: { width: 1.5 }, yAxisIndex: 1, tooltip: { valueFormatter: (value) => value?.toFixed(4) } }
+                        ],
+                        grid: { containLabel: true, left: '10%', right: '12%', top: '10%', bottom: '10%' }
+                    };
+                    
+                    chart.setOption(option);
+                    console.log(`${band} 图表绘制完成`);
+                    
+                    const total = data.stats.unicom_dominant + data.stats.balanced + data.stats.telecom_dominant;
+                    let effectiveRate = 0;
+                    if (total > 0) {
+                        if (band === '800M') {
+                            effectiveRate = ((data.stats.unicom_dominant + data.stats.balanced) / total * 100).toFixed(1);
+                        } else {
+                            effectiveRate = ((data.stats.balanced + data.stats.telecom_dominant) / total * 100).toFixed(1);
+                        }
+                    }
+                    
+                    let statsHtml = `
+                        <div class="d-flex justify-content-around mt-2">
+                            <div class="badge bg-secondary">联通主导: ${data.stats.unicom_dominant}</div>
+                            <div class="badge bg-success">均衡: ${data.stats.balanced}</div>
+                            <div class="badge bg-primary">电信主导: ${data.stats.telecom_dominant}</div>
+                        </div>
+                        <div class="text-center mt-2">
+                            <span class="badge bg-info">有效共享率: ${effectiveRate}%</span>
+                        </div>
+                    `;
+                    document.getElementById(statsId).innerHTML = statsHtml;
+                })
+                .catch(err => {
+                    console.error(`${band} 加载失败:`, err);
+                    container.innerHTML = '<div class="alert alert-danger">加载失败，请检查网络或后端服务</div>';
+                });
+        }
+
+        // 监听子 Tab 切换
+        const subTabs = document.querySelectorAll('#band-subtab button');
+        subTabs.forEach(tab => {
+            tab.addEventListener('shown.bs.tab', function (e) {
+                const targetId = e.target.getAttribute('data-bs-target');
+                if (targetId === '#band-800m-pane') {
+                    loadBandShare('800M', 'chart-800m', 'stats-800m', 'unicom/telecom');
+                } else if (targetId === '#band-900m-pane') {
+                    loadBandShare('900M', 'chart-900m', 'stats-900m', 'telecom/unicom');
+                }
+            });
+        });
+
+        // 主 Tab 切换时加载当前激活的子 Tab
+        document.getElementById('band-share-tab').addEventListener('shown.bs.tab', function () {
+            const activeSubTab = document.querySelector('#band-subtab .nav-link.active');
+            if (activeSubTab && activeSubTab.id === 'band-800m-tab') {
+                loadBandShare('800M', 'chart-800m', 'stats-800m', 'unicom/telecom');
+            } else if (activeSubTab && activeSubTab.id === 'band-900m-tab') {
+                loadBandShare('900M', 'chart-900m', 'stats-900m', 'telecom/unicom');
+            } else {
+                loadBandShare('800M', 'chart-800m', 'stats-800m', 'unicom/telecom');
+            }
+        });
+
+        // 页面加载时如果该 Tab 是激活的，则加载初始图表
+        if (document.getElementById('band-share-tab').classList.contains('active')) {
+            const activeSubTab = document.querySelector('#band-subtab .nav-link.active');
+            if (activeSubTab && activeSubTab.id === 'band-800m-tab') {
+                loadBandShare('800M', 'chart-800m', 'stats-800m', 'unicom/telecom');
+            } else if (activeSubTab && activeSubTab.id === 'band-900m-tab') {
+                loadBandShare('900M', 'chart-900m', 'stats-900m', 'telecom/unicom');
+            } else {
+                loadBandShare('800M', 'chart-800m', 'stats-800m', 'unicom/telecom');
+            }
+        }
+    }
+
+    // ---------- 标签页切换事件（更新URL和特定Tab的初始化）----------
+    document.querySelectorAll('.nav-link[data-bs-toggle="tab"]').forEach(function(tab) {
+        tab.addEventListener('shown.bs.tab', function (e) {
+            var tabId = e.target.getAttribute('data-tab');
+            if (tabId) updateUrlParam('tab', tabId);
+            if (tabId === 'ranking') initRankingTab();
+
+            setTimeout(function() {
+                if (tabId === 'scale') {
+                    if ($('#chart-mode-btn').hasClass('active')) renderScaleChart();
+                } else if (tabId === 'quality') {
+                    renderHistogramCharts();
+                } else if (tabId === 'frequency') {
+                    ['band-chart-0', 'band-chart-1', 'band-chart-11'].forEach(function(id) {
+                        var chart = echarts.getInstanceByDom(document.getElementById(id));
+                        if (chart) chart.dispose();
+                    });
+                    renderBandCharts();
+                }
+            }, 100);
+        });
+    });
+
+    // ---------- 页面加载 ----------
+    $(document).ready(function() {
+        renderStatsCards();
+
+        var currentTab = getUrlParams().tab || 'scale';
+        if (currentTab === 'scale') {
+            // 默认表格模式
+        } else if (currentTab === 'quality') {
+            renderHistogramCharts();
+        } else if (currentTab === 'frequency') {
+            renderBandCharts();
+        }
+
+        activateTabFromUrl();
+
+        window.addEventListener('resize', function() {
+            var activePane = document.querySelector('.tab-pane.active');
+            if (!activePane) return;
+            var activeId = activePane.id;
+
+            if (activeId === 'scale') {
+                if ($('#chart-mode-btn').hasClass('active')) {
+                    var chart = echarts.getInstanceByDom(document.getElementById('scale-chart'));
+                    if (chart) chart.resize();
+                }
+            } else if (activeId === 'quality') {
+                ['histogram-chart-mobile', 'histogram-chart-unicom', 'histogram-chart-telecom'].forEach(function(id) {
+                    var chart = echarts.getInstanceByDom(document.getElementById(id));
+                    if (chart) chart.resize();
+                });
+            } else if (activeId === 'frequency') {
+                ['band-chart-0', 'band-chart-1', 'band-chart-11'].forEach(function(id) {
+                    var chart = echarts.getInstanceByDom(document.getElementById(id));
+                    if (chart) chart.resize();
+                });
+            } else if (activeId === 'band-share') {
+                // 如果是市级/区县级，图表容器已动态创建，需手动调整大小
+                if (currentLevel !== 'province') {
+                    ['chart-800m', 'chart-900m'].forEach(id => {
+                        const container = document.getElementById(id);
+                        if (container && container.children.length > 0) {
+                            const chart = echarts.getInstanceByDom(container.children[0]);
+                            if (chart) chart.resize();
+                        }
+                    });
+                }
+            }
+        });
+
+        $('button[data-bs-target="#frequency"]').on('shown.bs.tab', function (e) {
+            setTimeout(function() {
+                ['band-chart-0', 'band-chart-1', 'band-chart-11'].forEach(function(id) {
+                    var chart = echarts.getInstanceByDom(document.getElementById(id));
+                    if (chart) chart.resize();
+                });
+            }, 100);
+        });
+    });
+
+    // ---------- 月份和网络制式切换 ----------
+    $('#month-select').change(function() { navigateWithCurrentState(); });
+    $('.network-btn').click(function() {
+        $('.network-btn').removeClass('active');
+        $(this).addClass('active');
+        navigateWithCurrentState();
+    });
+
+    // 报表页面中不需要地图筛选，定义空函数避免 agent.html 报错
+    window.applyFilter = function() {
+        alert('请返回地图页面进行筛选操作');
+    };
+    window.loadCityViewByName = function() {
+        alert('请返回地图页面切换区域');
+    };
+    window.loadCountyViewByName = function() {
+        alert('请返回地图页面切换区域');
+    };
+</script>
+<!-- 引入智能助手组件 -->
+{% include "gis_app/agent.html" %}
+</body>
+</html>

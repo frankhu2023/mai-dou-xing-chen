@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>湖北移动覆盖图 - 高德底图</title>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v9.0.0/ol.css">
+    <script src="https://cdn.jsdelivr.net/npm/ol@v9.0.0/dist/ol.js"></script>
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; }
+        #map { width: 100%; height: 100%; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <script>
+        // 高德地图瓦片（国内稳定）
+        const gaodeLayer = new ol.layer.Tile({
+            source: new ol.source.XYZ({
+                url: 'http://wprd0{1-4}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&style=7&x={x}&y={y}&z={z}',
+                attributions: '© 高德地图'
+            })
+        });
+
+        // 您的 WMS 图层（GeoServer 动态重投影到 EPSG:3857）
+        const wmsLayer = new ol.layer.Tile({
+            source: new ol.source.TileWMS({
+                url: 'http://localhost:8080/geoserver/hubei_mobile/wms',  // 请修改为您的 GeoServer 地址
+                params: {
+                    'LAYERS': 'hubei_mobile:mobile_perspective_wgs84',   // 请修改为您的图层名
+                    'TILED': true,
+                    'VERSION': '1.1.1',
+                    'SRS': 'EPSG:3857'                     // 强制输出为 Web 墨卡托，与底图一致
+                    // 如果已创建样式，可添加 'STYLES': '样式名'，否则使用默认样式（所有点为黑色小方块）
+                },
+                serverType: 'geoserver'
+            })
+        });
+
+        const map = new ol.Map({
+            target: 'map',
+            layers: [gaodeLayer, wmsLayer],
+            view: new ol.View({
+                projection: 'EPSG:3857',
+                center: ol.proj.fromLonLat([112.5, 31.5]),   // 湖北省中心
+                zoom: 7
+            })
+        });
+    </script>
+</body>
+</html>

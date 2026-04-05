@@ -1,0 +1,444 @@
+import logging
+from collections import defaultdict
+import re
+from django.core.management.base import BaseCommand
+from django.db.models import Count, Sum, Avg, Q
+from django.conf import settings
+from gis_app.models import CellMeasurements, RegionStats, CityRegionMapping, GisQufen, FrequencyBandMapping
+
+logger = logging.getLogger(__name__)
+
+class Command(BaseCommand):
+    help = '按省、市、县三级聚合月度数据到 RegionStats'
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.unmapped_earfcn = defaultdict(int)
+
+    def add_arguments(self, parser):
+        parser.add_argument('--month', type=str, help='指定月份 YYYYMM，不指定则处理所有有数据的月份')
+        parser.add_argument('--level', type=str, choices=['province', 'city', 'county'],
+                            help='只聚合指定层级，默认全部')
+
+    def handle(self, *args, **options):
+        month = options.get('month')
+        level = options.get('level')
+
+        months = [month] if month else self.get_all_months()
+        for m in months:
+            self.stdout.write(f'处理月份 {m}')
+            if not level or level == 'city':
+                self.aggregate_cities(m)
+            if not level or level == 'county':
+                self.aggregate_counties(m)
+            if not level or level == 'province':
+                self.aggregate_province(m)
+
+        if self.unmapped_earfcn:
+            self.stdout.write(self.style.WARNING('未映射频点统计（出现次数）：'))
+            for (earfcn, cell_type), cnt in sorted(self.unmapped_earfcn.items()):
+                self.stdout.write(f'  earfcn={earfcn}, cell_type={cell_type}: {cnt} 次')
+        else:
+            self.stdout.write(self.style.SUCCESS('所有频点均已映射！'))
+
+    def get_all_months(self):
+        return CellMeasurements.objects.values_list('pt_month', flat=True).distinct().order_by('pt_month')
+
+    def get_quality_level(self, poor_ratio):
+        thresholds = settings.POOR_RATIO_THRESHOLDS
+        if poor_ratio < thresholds[0]:
+            return 'good'
+        elif poor_ratio < thresholds[1]:
+            return 'normal'
+        elif poor_ratio < thresholds[2]:
+            return 'medium'
+        else:
+            return 'poor'
+
+    def _calc_band_stats(self, qs):
+        """
+        计算频段堆叠统计，返回 (categories, values, ranges)
+        categories: ['空', '未知', '700M', '800M', ...]
+        values: 对应的小区数列表
+        ranges: 每个类别对应的 range ('' 表示空/未知, 其他为 'low'/'mid'/'high')
+        """
+        band_counts = defaultdict(int)          # key: category name
+        band_range = {}                          # key: category name -> range
+        # 处理空值
+        empty_qs = qs.filter(earfcn__isnull=True)
+        if empty_qs.exists():
+            band_counts['空'] = empty_qs.count()
+            band_range['空'] = ''
+        # 处理非空值
+        non_empty_qs = qs.filter(earfcn__isnull=False)
+        for cell in non_empty_qs.only('earfcn', 'cell_type'):
+            earfcn = cell.earfcn
+            cell_type = cell.cell_type
+            try:
+                mapping = FrequencyBandMapping.objects.get(earfcn=earfcn, cell_type=cell_type)
+                if mapping.frequency_range == 'unknown':
+                    # 未知频点，归入“未知”类别
+                    band_counts['未知'] += 1
+                    band_range.setdefault('未知', '')
+                else:
+                    # 具体频段，使用 band_name 作为类别
+                    cat = mapping.band_name
+                    band_counts[cat] += 1
+                    band_range[cat] = mapping.frequency_range
+            except FrequencyBandMapping.DoesNotExist:
+                # 未映射频点，归入“未知”类别
+                band_counts['未知'] += 1
+                band_range.setdefault('未知', '')
+                self.unmapped_earfcn[(earfcn, cell_type)] += 1
+
+        # 对 categories 排序：先 '空'，再 '未知'，然后按频段数字升序
+        def sort_key(cat):
+            if cat == '空':
+                return (0, 0)
+            elif cat == '未知':
+                return (1, 0)
+            else:
+                # 提取数字部分
+                match = re.search(r'\d+', cat)
+                num = int(match.group()) if match else 999999
+                return (2, num)
+        sorted_cats = sorted(band_counts.keys(), key=sort_key)
+        categories = sorted_cats
+        values = [band_counts[cat] for cat in sorted_cats]
+        ranges = [band_range.get(cat, '') for cat in sorted_cats]
+        return categories, values, ranges
+
+    def _calc_operator_stats(self, qs):
+        if not qs.exists():
+            return {}
+        operator_stats = {}
+
+        mnc_list = [0, 1, 11]
+
+        for mnc_val in mnc_list:
+            op_qs = qs.filter(mnc=mnc_val)
+            if op_qs.exists():
+                op_cells = op_qs.count()
+                op_samples = op_qs.aggregate(Sum('num_all'))['num_all__sum'] or 0
+                op_avg_rsrp = op_qs.aggregate(Avg('rsrp_avg'))['rsrp_avg__avg']
+                op_avg_sinr = op_qs.aggregate(Avg('sinr_avg'))['sinr_avg__avg']
+                op_poor = op_qs.aggregate(Sum('num_poor_quality'))['num_poor_quality__sum'] or 0
+                op_poor_ratio = op_poor / op_samples if op_samples > 0 else 0
+
+                # 直方图
+                histogram = {}
+                for cell in op_qs.only('num_poor_quality', 'num_all'):
+                    poor_ratio = cell.num_poor_quality / cell.num_all if cell.num_all else 0
+                    bucket = int(poor_ratio * 100)
+                    bucket = min(bucket, 100)
+                    key = str(bucket)
+                    histogram[key] = histogram.get(key, 0) + 1
+
+                # 频段堆叠统计
+                categories, values, ranges = self._calc_band_stats(op_qs)
+
+                operator_stats[str(mnc_val)] = {
+                    'cell_count': op_cells,
+                    'sample_count': op_samples,
+                    'avg_rsrp': op_avg_rsrp,
+                    'avg_sinr': op_avg_sinr,
+                    'poor_ratio': op_poor_ratio,
+                    'histogram': histogram,
+                    'band_categories': categories,
+                    'band_values': values,
+                    'band_ranges': ranges,
+                }
+
+        other_qs = qs.exclude(mnc__in=mnc_list)
+        if other_qs.exists():
+            other_cells = other_qs.count()
+            other_samples = other_qs.aggregate(Sum('num_all'))['num_all__sum'] or 0
+            other_avg_rsrp = other_qs.aggregate(Avg('rsrp_avg'))['rsrp_avg__avg']
+            other_avg_sinr = other_qs.aggregate(Avg('sinr_avg'))['sinr_avg__avg']
+            other_poor = other_qs.aggregate(Sum('num_poor_quality'))['num_poor_quality__sum'] or 0
+            other_poor_ratio = other_poor / other_samples if other_samples > 0 else 0
+
+            histogram = {}
+            for cell in other_qs.only('num_poor_quality', 'num_all'):
+                poor_ratio = cell.num_poor_quality / cell.num_all if cell.num_all else 0
+                bucket = int(poor_ratio * 100)
+                bucket = min(bucket, 100)
+                key = str(bucket)
+                histogram[key] = histogram.get(key, 0) + 1
+
+            categories, values, ranges = self._calc_band_stats(other_qs)
+
+            operator_stats['other'] = {
+                'cell_count': other_cells,
+                'sample_count': other_samples,
+                'avg_rsrp': other_avg_rsrp,
+                'avg_sinr': other_avg_sinr,
+                'poor_ratio': other_poor_ratio,
+                'histogram': histogram,
+                'band_categories': categories,
+                'band_values': values,
+                'band_ranges': ranges,
+            }
+
+        return operator_stats
+
+    def _calc_quality_stats(self, qs):
+        quality_counts = {'good': 0, 'normal': 0, 'medium': 0, 'poor': 0}
+        for cell in qs.only('num_poor_quality', 'num_all'):
+            poor_ratio = cell.num_poor_quality / cell.num_all if cell.num_all else 0
+            level = self.get_quality_level(poor_ratio)
+            quality_counts[level] += 1
+        return {k: {'cell_count': v} for k, v in quality_counts.items()}
+
+    def aggregate_cities(self, month):
+        self.stdout.write(f'开始聚合市级数据: {month}')
+        qs = CellMeasurements.objects.filter(pt_month=month)
+
+        city_groups = qs.values('city_id').annotate(
+            total_cells=Count('id'),
+            total_samples=Sum('num_all'),
+            avg_rsrp=Avg('rsrp_avg'),
+            avg_sinr=Avg('sinr_avg'),
+            poor_sum=Sum('num_poor_quality'),
+        )
+
+        for group in city_groups:
+            city_id = group['city_id']
+            if city_id is None:
+                continue
+            try:
+                city_mapping = CityRegionMapping.objects.get(city_code=str(city_id))
+                city_name = city_mapping.city_name
+            except CityRegionMapping.DoesNotExist:
+                city_name = f'未知城市({city_id})'
+                self.stdout.write(self.style.WARNING(f'城市代码 {city_id} 未找到名称'))
+
+            for network in ['4G', '5G', 'unknown']:
+                if network == '4G':
+                    net_qs = qs.filter(cell_type='4', city_id=city_id)
+                elif network == '5G':
+                    net_qs = qs.filter(cell_type='5', city_id=city_id)
+                else:
+                    net_qs = qs.filter(~Q(cell_type__in=['4', '5']), city_id=city_id)
+
+                if not net_qs.exists():
+                    continue
+
+                operator_stats = self._calc_operator_stats(net_qs) or {}
+                quality_stats = self._calc_quality_stats(net_qs) or {}
+
+                total_cells = net_qs.count()
+                total_samples = net_qs.aggregate(Sum('num_all'))['num_all__sum'] or 0
+                avg_rsrp = net_qs.aggregate(Avg('rsrp_avg'))['rsrp_avg__avg']
+                avg_sinr = net_qs.aggregate(Avg('sinr_avg'))['sinr_avg__avg']
+                poor_sum = net_qs.aggregate(Sum('num_poor_quality'))['num_poor_quality__sum'] or 0
+                poor_ratio = poor_sum / total_samples if total_samples > 0 else 0
+
+                # 频段统计（为了向后兼容，仍保留 frequency_stats 字段，但内容简化为主分类计数）
+                # 从 band_stats 中汇总主分类
+                freq_stats = {'low': 0, 'mid': 0, 'high': 0, 'unknown': 0, 'unmapped': 0, 'no_earfcn': 0}
+                for mnc, stats in operator_stats.items():
+                    # 注意：band_stats 在 operator_stats 中已存在，不再需要单独的 frequency_stats
+                    pass
+                # 但为了保持原有字段，我们简单聚合一个主分类统计（可选）
+                # 我们暂时简单置空，避免错误
+                freq_stats = {}
+
+                RegionStats.objects.update_or_create(
+                    level='city',
+                    region_code=str(city_id),
+                    pt_month=month,
+                    network_type=network,
+                    defaults={
+                        'region_name': city_name,
+                        'operator_stats': operator_stats,
+                        'frequency_stats': freq_stats,   # 保留字段，可为空
+                        'quality_stats': quality_stats,
+                        'total_cells': total_cells,
+                        'total_samples': total_samples,
+                        'avg_rsrp': avg_rsrp,
+                        'avg_sinr': avg_sinr,
+                        'poor_ratio': poor_ratio,
+                    }
+                )
+                self.stdout.write(f'  市级: {city_name} {network} 完成')
+
+    def aggregate_counties(self, month):
+        self.stdout.write(f'开始聚合县级数据: {month}')
+        qs = CellMeasurements.objects.filter(pt_month=month, qufen_id__isnull=False)
+
+        county_groups = qs.values('qufen_id').annotate(
+            total_cells=Count('id'),
+            total_samples=Sum('num_all'),
+            avg_rsrp=Avg('rsrp_avg'),
+            avg_sinr=Avg('sinr_avg'),
+            poor_sum=Sum('num_poor_quality'),
+        )
+
+        for group in county_groups:
+            qufen_id = group['qufen_id']
+            try:
+                qufen = GisQufen.objects.get(id=qufen_id)
+                county_name = qufen.county
+            except GisQufen.DoesNotExist:
+                county_name = f'未知区县({qufen_id})'
+                self.stdout.write(self.style.WARNING(f'qufen_id {qufen_id} 未找到对应记录'))
+
+            for network in ['4G', '5G', 'unknown']:
+                if network == '4G':
+                    net_qs = qs.filter(cell_type='4', qufen_id=qufen_id)
+                elif network == '5G':
+                    net_qs = qs.filter(cell_type='5', qufen_id=qufen_id)
+                else:
+                    net_qs = qs.filter(~Q(cell_type__in=['4', '5']), qufen_id=qufen_id)
+
+                if not net_qs.exists():
+                    continue
+
+                operator_stats = self._calc_operator_stats(net_qs) or {}
+                quality_stats = self._calc_quality_stats(net_qs) or {}
+
+                total_cells = net_qs.count()
+                total_samples = net_qs.aggregate(Sum('num_all'))['num_all__sum'] or 0
+                avg_rsrp = net_qs.aggregate(Avg('rsrp_avg'))['rsrp_avg__avg']
+                avg_sinr = net_qs.aggregate(Avg('sinr_avg'))['sinr_avg__avg']
+                poor_sum = net_qs.aggregate(Sum('num_poor_quality'))['num_poor_quality__sum'] or 0
+                poor_ratio = poor_sum / total_samples if total_samples > 0 else 0
+
+                RegionStats.objects.update_or_create(
+                    level='county',
+                    region_code=str(qufen_id),
+                    pt_month=month,
+                    network_type=network,
+                    defaults={
+                        'region_name': county_name,
+                        'operator_stats': operator_stats,
+                        'frequency_stats': {},   # 暂留空
+                        'quality_stats': quality_stats,
+                        'total_cells': total_cells,
+                        'total_samples': total_samples,
+                        'avg_rsrp': avg_rsrp,
+                        'avg_sinr': avg_sinr,
+                        'poor_ratio': poor_ratio,
+                    }
+                )
+                self.stdout.write(f'  县级: {county_name} {network} 完成')
+
+        unmatched = CellMeasurements.objects.filter(pt_month=month, qufen_id__isnull=True).count()
+        self.stdout.write(self.style.WARNING(f'月份 {month} 未匹配区县的基站数: {unmatched}'))
+
+    def aggregate_province(self, month):
+        self.stdout.write(f'开始聚合省级数据: {month}')
+        city_records = RegionStats.objects.filter(level='city', pt_month=month)
+
+        for network in ['4G', '5G', 'unknown']:
+            net_records = city_records.filter(network_type=network)
+            if not net_records.exists():
+                continue
+
+            total_cells = 0
+            total_samples = 0
+            rsrp_weighted_sum = 0
+            sinr_weighted_sum = 0
+            poor_sum = 0
+            operator_stats = {}
+            quality_stats = {'good': 0, 'normal': 0, 'medium': 0, 'poor': 0}
+
+            for rec in net_records:
+                total_cells += rec.total_cells
+                total_samples += rec.total_samples
+                if rec.avg_rsrp:
+                    rsrp_weighted_sum += rec.avg_rsrp * rec.total_cells
+                if rec.avg_sinr:
+                    sinr_weighted_sum += rec.avg_sinr * rec.total_cells
+                poor_sum += rec.poor_ratio * rec.total_samples if rec.poor_ratio else 0
+
+                # 合并运营商统计
+                for mnc, stats in rec.operator_stats.items():
+                    if mnc not in operator_stats:
+                        operator_stats[mnc] = {
+                            'cell_count': 0,
+                            'sample_count': 0,
+                            'avg_rsrp': 0,
+                            'avg_sinr': 0,
+                            'poor_ratio': 0,
+                            'histogram': {},
+                            'band_categories': [],
+                            'band_values': [],
+                            'band_ranges': [],
+                        }
+                    op = operator_stats[mnc]
+                    op['cell_count'] += stats['cell_count']
+                    op['sample_count'] += stats['sample_count']
+                    # 合并直方图
+                    for bucket, cnt in stats.get('histogram', {}).items():
+                        op['histogram'][bucket] = op['histogram'].get(bucket, 0) + cnt
+                    # 合并频段堆叠数据
+                    # 需要将两个列表按类别合并
+                    # 先将市级数据转换为字典
+                    if 'band_categories' in stats:
+                        cat_dict = {}
+                        for i, cat in enumerate(stats['band_categories']):
+                            val = stats['band_values'][i]
+                            rng = stats['band_ranges'][i]
+                            cat_dict[cat] = (val, rng)
+                        # 与省级合并
+                        # 如果省级已有对应类别，累加值，range 应一致（检查）
+                        # 我们先将省级已有的转换为字典
+                        prov_cat_dict = {}
+                        for i, cat in enumerate(op.get('band_categories', [])):
+                            prov_cat_dict[cat] = (op['band_values'][i], op['band_ranges'][i])
+                        for cat, (val, rng) in cat_dict.items():
+                            if cat in prov_cat_dict:
+                                old_val, old_rng = prov_cat_dict[cat]
+                                if old_rng != rng:
+                                    # 如果range不一致，以市级为准？一般应一致，打印警告
+                                    self.stdout.write(self.style.WARNING(f'频段 {cat} range 不一致: {old_rng} vs {rng}'))
+                                prov_cat_dict[cat] = (old_val + val, rng)
+                            else:
+                                prov_cat_dict[cat] = (val, rng)
+                        # 转回列表，排序
+                        sorted_items = sorted(prov_cat_dict.items(), key=lambda x: self._band_sort_key(x[0]))
+                        op['band_categories'] = [item[0] for item in sorted_items]
+                        op['band_values'] = [item[1][0] for item in sorted_items]
+                        op['band_ranges'] = [item[1][1] for item in sorted_items]
+
+                # 合并质量
+                for qual, qual_stats_dict in rec.quality_stats.items():
+                    quality_stats[qual] = quality_stats.get(qual, 0) + qual_stats_dict['cell_count']
+
+            avg_rsrp = rsrp_weighted_sum / total_cells if total_cells else None
+            avg_sinr = sinr_weighted_sum / total_cells if total_cells else None
+            poor_ratio = poor_sum / total_samples if total_samples else 0
+
+            quality_stats_formatted = {k: {'cell_count': v} for k, v in quality_stats.items()}
+
+            RegionStats.objects.update_or_create(
+                level='province',
+                region_code='420000',
+                pt_month=month,
+                network_type=network,
+                defaults={
+                    'region_name': '湖北省',
+                    'operator_stats': operator_stats or {},
+                    'frequency_stats': {},
+                    'quality_stats': quality_stats_formatted,
+                    'total_cells': total_cells,
+                    'total_samples': total_samples,
+                    'avg_rsrp': avg_rsrp,
+                    'avg_sinr': avg_sinr,
+                    'poor_ratio': poor_ratio,
+                }
+            )
+            self.stdout.write(f'  省级: 湖北省 {network} 完成')
+
+    def _band_sort_key(self, cat):
+        """用于频段类别排序的辅助函数"""
+        if cat == '空':
+            return (0, 0)
+        elif cat == '未知':
+            return (1, 0)
+        else:
+            match = re.search(r'\d+', cat)
+            num = int(match.group()) if match else 999999
+            return (2, num)

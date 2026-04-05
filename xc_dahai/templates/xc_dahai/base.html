@@ -1,0 +1,123 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}麦兜·星辰大海{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'fontawesome/css/all.min.css' %}">
+    <script src="{% static 'js/jquery.min.js' %}"></script>
+    <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+    <script src="{% static 'js/echarts.min.js' %}"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #0a0f1f 0%, #0d1b2a 100%);
+            color: #e0e0e0;
+            font-family: 'Poppins', 'Microsoft YaHei', sans-serif;
+        }
+        .glass-card {
+            background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 1rem;
+            transition: all 0.3s ease;
+        }
+        .glass-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            border-color: rgba(0,212,255,0.5);
+        }
+        .navbar {
+            background: rgba(10,15,31,0.8);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(0,212,255,0.3);
+        }
+        .nav-link {
+            color: #ccc !important;
+            transition: 0.2s;
+        }
+        .nav-link:hover {
+            color: #00d4ff !important;
+            text-shadow: 0 0 5px #00d4ff;
+        }
+        .btn-primary {
+            background: linear-gradient(45deg, #6f42c1, #00d4ff);
+            border: none;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(45deg, #5a32a3, #00b8e6);
+        }
+        .card {
+            background: rgba(20,30,45,0.6);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .form-control, .form-select {
+            background-color: #1e2a3a;
+            border-color: #2d3e50;
+            color: #fff;
+        }
+        .form-control:focus, .form-select:focus {
+            background-color: #1e2a3a;
+            border-color: #00d4ff;
+            box-shadow: 0 0 0 0.25rem rgba(0,212,255,0.25);
+        }
+        .list-group-item {
+            background-color: #1e2a3a;
+            border-color: #2d3e50;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg sticky-top">
+        <div class="container-fluid">
+            <a class="navbar-brand text-white" href="{% url 'xc_dahai:dashboard' %}">
+                <i class="fas fa-seedling text-info me-2"></i>麦兜·星辰大海
+            </a>
+            <div class="collapse navbar-collapse">
+                <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:dashboard' %}"><i class="fas fa-tachometer-alt me-1"></i>工作台</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:capability_market' %}"><i class="fas fa-cubes me-1"></i>能力货架</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:flow_designer' %}"><i class="fas fa-project-diagram me-1"></i>流程引擎</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:data_catalog' %}"><i class="fas fa-database me-1"></i>数据中心</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:role_center' %}"><i class="fas fa-users me-1"></i>角色中心</a></li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    <div class="container-fluid px-4 py-3">
+        {% block content %}{% endblock %}
+    </div>
+    <script>
+        // 智能助手（右下角浮窗）
+        $(document).ready(function() {
+            if ($('#smartAgent').length === 0) {
+                $('body').append(`
+                    <div id="smartAgent" style="position:fixed; bottom:20px; right:20px; z-index:1050;">
+                        <button class="btn btn-primary rounded-circle p-3 shadow" style="width:60px;height:60px;" id="agentToggle"><i class="fas fa-robot fa-2x"></i></button>
+                        <div id="agentPanel" style="display:none; width:300px; background:rgba(0,0,0,0.8); backdrop-filter:blur(10px); border-radius:1rem; margin-top:10px; padding:10px;">
+                            <div id="agentMessages" style="height:200px; overflow-y:auto; font-size:0.9rem;"></div>
+                            <input type="text" id="agentInput" class="form-control mt-2" placeholder="输入命令...">
+                        </div>
+                    </div>
+                `);
+                $('#agentToggle').click(function() { $('#agentPanel').toggle(); });
+                $('#agentInput').on('keypress', function(e) {
+                    if(e.which===13) {
+                        let msg = $(this).val();
+                        $('#agentMessages').append(`<div><strong>你:</strong> ${msg}</div>`);
+                        setTimeout(() => {
+                            $('#agentMessages').append(`<div><strong>助手:</strong> 收到命令，正在模拟执行...</div>`);
+                        }, 500);
+                        $(this).val('');
+                        $('#agentMessages').scrollTop($('#agentMessages')[0].scrollHeight);
+                    }
+                });
+            }
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

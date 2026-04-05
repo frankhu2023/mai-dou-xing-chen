@@ -1,0 +1,1912 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>湖北移动 GIS 可视化平台</title>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v9.0.0/ol.css">
+    <script src="https://cdn.jsdelivr.net/npm/ol@v9.0.0/dist/ol.js"></script>
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: 'Microsoft YaHei', sans-serif; }
+        #info-panel {
+            position: absolute; top: 0; left: 0; width: 100%; min-height: 60px;
+            background: rgba(0,0,0,0.85); color: white; z-index: 1000;
+            padding: 10px 20px; box-sizing: border-box;
+            border-bottom: 2px solid #ffaa00;
+            pointer-events: none;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        #map { position: absolute; top: 60px; left: 0; width: 100%; height: calc(100% - 60px); }
+        #layer-control {
+            position: absolute; top: 80px; right: 20px;
+            background: white; padding: 15px; border-radius: 8px;
+            z-index: 1001; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            min-width: 180px;
+            border: 1px solid #ddd;
+            font-size: 14px;
+            display: none;
+        }
+        #layer-control h4 { margin: 0 0 10px 0; border-bottom: 1px solid #ccc; color: #333; display: flex; justify-content: space-between; align-items: center; }
+        #layer-control label { display: block; margin: 8px 0; cursor: pointer; }
+        #layer-control input[type="checkbox"] { margin-right: 5px; }
+        .legend-color { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 5px; }
+        #button-container {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            display: flex;
+            gap: 10px;
+            z-index: 1002;
+            align-items: center;
+        }
+        .nav-btn {
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 8px 16px;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            display: none;
+        }
+        .nav-btn:hover { background: #0056b3; }
+        #clear-selection { background: #6c757d; }
+        #clear-selection:hover { background: #5a6268; }
+        #view-report-btn { background: #28a745; }
+        #view-report-btn:hover { background: #218838; }
+        #rect-select-btn { background: #dc3545; }
+        #rect-select-btn:hover { background: #bb2d3b; }
+        #distance-btn { background: #17a2b8; }
+        #distance-btn:hover { background: #138496; }
+        #clear-rect-btn { background: #6c757d; }
+        #clear-rect-btn:hover { background: #5a6268; }
+
+        #filter-panel {
+            position: absolute;
+            top: 150px;
+            left: 20px;
+            z-index: 1001;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            padding: 15px;
+            font-size: 14px;
+            min-width: 260px;
+            display: none;
+        }
+        #filter-panel h4 { margin: 0 0 10px 0; border-bottom: 1px solid #ccc; }
+        .filter-section { margin-bottom: 12px; }
+        .filter-section label { font-weight: bold; display: block; margin-bottom: 4px; }
+        .checkbox-group { display: flex; flex-wrap: wrap; gap: 8px; }
+        .checkbox-group label { font-weight: normal; display: inline-flex; align-items: center; margin-right: 8px; }
+        #apply-filter { width: 100%; padding: 6px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin-top: 5px; }
+        #apply-filter:hover { background: #0056b3; }
+
+        #loading-indicator {
+            position: absolute;
+            bottom: 30px;     /* 改为底部定位 */
+            left: 20px;
+            z-index: 1002;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            display: none;
+            font-size: 14px;
+        }
+
+        #cell-detail-info {
+            font-size: 11px;
+            margin-top: 6px;
+            max-height: 80px;
+            overflow-y: auto;
+            background: rgba(0,0,0,0.6);
+            border-radius: 4px;
+            padding: 4px 8px;
+        }
+        #cell-detail-info table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0;
+        }
+        #cell-detail-info th, 
+        #cell-detail-info td {
+            padding: 2px 4px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+        }
+        #cell-detail-info th {
+            font-weight: normal;
+            color: #ffaa00;
+        }
+
+        #layer-toggle-btn {
+            position: absolute;
+            top: 80px;
+            right: 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 8px 16px;
+            cursor: pointer;
+            z-index: 1002;
+            font-size: 14px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            display: block;
+        }
+        #radius-input {
+            width: 80px;
+            margin-right: 10px;
+            padding: 4px;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+        }
+
+        #toggle-agent-btn { display: block !important; }
+
+        #agent-panel {
+            position: absolute;
+            bottom: 80px;
+            right: 20px;
+            width: 320px;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            z-index: 1100;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #agent-header {
+            background: #007bff;
+            color: white;
+            padding: 8px 12px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            cursor: pointer;
+        }
+        #agent-messages {
+            height: 300px;
+            overflow-y: auto;
+            padding: 10px;
+            background: #f9f9f9;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            flex-direction: column;
+        }
+        .agent-message {
+            margin: 5px 0;
+            max-width: 85%;
+            padding: 6px 10px;
+            border-radius: 12px;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+        .user-message {
+            background: #007bff;
+            color: white;
+            align-self: flex-end;
+        }
+        .assistant-message {
+            background: #e9ecef;
+            color: #333;
+            align-self: flex-start;
+        }
+        #agent-input-area {
+            display: flex;
+            padding: 8px;
+            background: white;
+            border-top: 1px solid #ddd;
+        }
+        #agent-input {
+            flex: 1;
+            border: 1px solid #ccc;
+            border-radius: 20px;
+            padding: 6px 12px;
+            margin-right: 8px;
+            font-size: 13px;
+        }
+        #agent-send-btn {
+            background: #007bff;
+            border: none;
+            color: white;
+            border-radius: 20px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        
+        #toggle-agent-btn {
+            display: block !important;
+        }
+    </style>
+</head>
+<body>
+    <div id="info-panel">
+        <span id="feature-info">点击查看小区信息</span>
+        <div id="cell-count-info" style="font-size:12px; color:#ccc; margin-top:4px;"></div>
+        <div id="cell-detail-info" style="font-size:12px; color:#ccc; margin-top:4px;"></div>
+    </div>
+    <div id="map"></div>
+
+    <div id="filter-panel">
+        <h4>数据筛选</h4>
+        <div class="filter-section">
+            <label>月份</label>
+            <select id="month-select" style="width:100%; padding:4px;"></select>
+        </div>
+        <div class="filter-section">
+            <label>运营商</label>
+            <div class="checkbox-group">
+                <label><input type="checkbox" id="op-mobile" value="0" checked> 移动</label>
+                <label><input type="checkbox" id="op-unicom" value="1" checked> 联通</label>
+                <label><input type="checkbox" id="op-telecom" value="11" checked> 电信</label>
+            </div>
+        </div>
+        <div class="filter-section">
+            <label>网络制式</label>
+            <div class="checkbox-group">
+                <label><input type="checkbox" id="net-4g" value="4G" checked> 4G</label>
+                <label><input type="checkbox" id="net-5g" value="5G" checked> 5G</label>
+            </div>
+        </div>
+        <div class="filter-section">
+            <label>频段</label>
+            <div id="band-groups-container"></div>
+        </div>
+        <button id="apply-filter">应用筛选</button>
+    </div>
+
+    <div id="loading-indicator">正在更新地图...</div>
+
+    <div id="button-container">
+        <button id="back-button" class="nav-btn">返回上级</button>
+        <button id="clear-selection" class="nav-btn">返回省级</button>
+        <button id="view-report-btn" class="nav-btn">查看报告</button>
+        <button id="rect-select-btn" class="nav-btn">矩形选站</button>
+        <button id="distance-btn" class="nav-btn">测距找站</button>
+        <input type="number" id="radius-input" value="500" min="100" max="2000" step="50" style="display: none;">
+        <button id="rect-execute-btn" class="nav-btn" style="display:none;">查找孤立站</button>
+        <button id="clear-rect-btn" class="nav-btn" style="display:none;">清除矩形</button>
+        <button id="toggle-agent-btn" class="nav-btn">🤖 智能助手</button>
+
+    </div>
+    <div id="layer-control">
+        <h4>
+            图层控制
+            <button id="close-layer-control" style="background: none; border: none; color: #333; cursor: pointer; font-size: 16px;">✖</button>
+        </h4>
+        <label><input type="checkbox" id="showProvince" checked> <span class="legend-color" style="background:#ffaa00;"></span> 省界</label>
+        <label><input type="checkbox" id="showCity" checked> <span class="legend-color" style="background:#3399cc;"></span> 地市界</label>
+        <label><input type="checkbox" id="showCounty" checked> <span class="legend-color" style="background:#ff66aa;"></span> 区县界</label>
+        <label><input type="checkbox" id="showBaseMap" checked> <span class="legend-color" style="background:#666;"></span> 在线底图</label>
+        <label><input type="checkbox" id="showUnmatched"> <span class="legend-color" style="background:#ff8800;"></span> 未匹配基站</label>
+        <label><input type="checkbox" id="showIsolated"> <span class="legend-color" style="background:#ff0000;"></span> 孤立电联站</label>
+        <div style="margin-top:10px; border-top:1px solid #ccc; padding-top:5px;">
+            <strong>图例</strong><br>
+            <span style="color:#00aa00;">●</span> 移动<br>
+            <span style="color:#ff0000;">●</span> 联通<br>
+            <span style="color:#0000ff;">●</span> 电信<br>
+            <span style="color:#ffcc00;">●</span> 共享基站<br>
+            <span style="color:#ff8800;">●</span> 未匹配基站<br>
+            <span style="font-size:12px;">圆形:4G &nbsp; 五角星:5G</span>
+        </div>
+    </div>
+    <div id="layer-toggle-btn" class="nav-btn">图层</div>
+
+    <script>
+        // --- 聚合频段映射 ---
+        const bandMapping = {
+            '700M': ['700M'],
+            '800M': ['800M'],
+            '900M': ['900M'],
+            '1800M': ['1800M', '高铁1800M'],
+            '2.1G': ['2.1G'],
+            '2.6G': ['2.6G', '2.6G 60M', '高铁2.6G 60M', '高铁2.6G 100M', '高铁D3', 'D1', 'D2', 'D3', 'D7', 'D8'],
+            'A': ['A'],
+            'F': ['F1', 'F2', '高铁F1'],
+            'E': ['E1', 'E2', 'E3'],
+            '3.5G': ['3.5G', '高铁3.5G'],
+            '4.9G': ['4.9G']
+        };
+        const bandGroups = [
+            { name: '低频', bands: ['700M', '800M', '900M'] },
+            { name: '中频', bands: ['1800M', '2.1G', '2.6G', 'A', 'F', 'E'] },
+            { name: '高频', bands: ['3.5G', '4.9G'] }
+        ];
+
+        // --- 地图初始化 ---
+        const map = new ol.Map({
+            target: 'map',
+            layers: [],
+            view: new ol.View({
+                center: ol.proj.fromLonLat([112.5, 31.5]),
+                zoom: 7,
+                maxZoom: 19,
+                minZoom: 6
+            })
+        });
+
+        // --- 全局变量 ---
+        let isolatedLayer = null;                // 孤立电联站图层
+        let wmsLayer = null;
+        let filterTimer = null;
+        let selectedMonth = '202602';
+        let selectedOperators = [0, 1, 11];
+        let selectedNetworks = ['4', '5'];       // 存储 '4' 或 '5'
+        let selectedBandKeys = [];
+        let totalBandCount = 0;
+        let currentCityId = null;
+        let currentCountyId = null;
+        let currentLevel = 'province';
+        let qufenCache = {};
+        const preloadCities = ['武汉', '宜昌', '恩施'];
+
+        // 矩形框选相关
+        let rectSelectActive = false;
+        let rectDrawing = false;
+        let startCoord = null;
+        let rectLayer = null;
+        let rectSource = null;
+        let rectHintLayer = null;        // 矩形提示文字图层
+        let currentBbox = null;           // 当前矩形经纬度范围
+        let rectExecHandler = null;        // 按钮事件处理器引用
+
+        // 测距找站相关
+        let distanceMode = false;
+        let distanceLineLayer = null;
+        let distanceLabelLayer = null;
+
+        // 天地图底图
+        const baseLayer = new ol.layer.Tile({
+            source: new ol.source.XYZ({
+                url: 'http://t0.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=0d308833246217d655a0528e024e745b',
+                attributions: '© 天地图'
+            })
+        });
+        map.addLayer(baseLayer);
+
+        // 省界
+        const provinceSource = new ol.source.Vector({
+            url: '/gis/api/province.geojson',
+            format: new ol.format.GeoJSON()
+        });
+        const provinceLayer = new ol.layer.Vector({
+            source: provinceSource,
+            style: new ol.style.Style({
+                stroke: new ol.style.Stroke({ color: '#ffaa00', width: 3 }),
+                fill: new ol.style.Fill({ color: 'rgba(255,170,0,0.1)' })
+            }),
+            zIndex: 1
+        });
+        map.addLayer(provinceLayer);
+
+        let provinceExtent = null;
+        provinceSource.once('change', function() {
+            if (provinceSource.getState() === 'ready') {
+                const extent = provinceSource.getExtent();
+                if (extent && !isNaN(extent[0])) {
+                    provinceExtent = extent.slice();
+                    map.getView().fit(extent, { padding: [0,0,0,0], duration: 500, maxZoom: 9 });
+                }
+                document.getElementById('view-report-btn').style.display = 'block';
+            }
+        });
+
+        // 地市界
+        const citySource = new ol.source.Vector({
+            url: '/gis/api/citystate.geojson',
+            format: new ol.format.GeoJSON()
+        });
+        const cityLayer = new ol.layer.Vector({
+            source: citySource,
+            style: new ol.style.Style({
+                stroke: new ol.style.Stroke({ color: '#3399cc', width: 1.5 }),
+                fill: new ol.style.Fill({ color: 'rgba(51,153,204,0.05)' })
+            }),
+            zIndex: 2
+        });
+        map.addLayer(cityLayer);
+
+        const cityNameSource = new ol.source.Vector();
+        const cityNameLayer = new ol.layer.Vector({
+            source: cityNameSource,
+            style: f => new ol.style.Style({
+                text: new ol.style.Text({
+                    text: f.get('name'),
+                    font: 'bold 12px "Microsoft YaHei"',
+                    fill: new ol.style.Fill({ color: '#333' }),
+                    stroke: new ol.style.Stroke({ color: '#fff', width: 3 }),
+                    offsetY: -10
+                })
+            }),
+            zIndex: 5
+        });
+        map.addLayer(cityNameLayer);
+
+        citySource.once('change', function() {
+            if (citySource.getState() === 'ready') {
+                // 添加地市名称
+                citySource.getFeatures().forEach(f => {
+                    const geom = f.getGeometry();
+                    if (geom) {
+                        const extent = geom.getExtent();
+                        const centerX = (extent[0] + extent[2]) / 2;
+                        const centerY = (extent[1] + extent[3]) / 2;
+                        const centerPoint = new ol.geom.Point([centerX, centerY]);
+                        cityNameSource.addFeature(new ol.Feature({ geometry: centerPoint, name: f.get('name') }));
+                    }
+                });
+
+                // 处理 URL 参数
+                const params = getUrlParams();
+                if (params.city) {
+                    const cityCode = params.city;
+                    let cityName = codeToName[cityCode];
+                    if (!cityName) {
+                        const features = citySource.getFeatures();
+                        for (let f of features) {
+                            if (f.get('id') == cityCode) {
+                                cityName = f.get('name');
+                                break;
+                            }
+                        }
+                    }
+                    if (cityName) {
+                        loadCityView(cityName, cityCode);
+                    } else {
+                        console.error('无法找到城市名称，代码:', cityCode);
+                    }
+                }
+            }
+        });
+
+        // 区县相关变量
+        let qufenSource = null;
+        let qufenLayer = null;
+        let qufenNameSource = null;
+        let qufenNameLayer = null;
+        let selectedCityLayer = null;
+        let selectedCityNameLayer = null;
+        let selectedCountyLayer = null;
+        let selectedCountyNameLayer = null;
+
+        const cityNameToCode = {
+            '武汉': 420100, '黄石': 420200, '十堰': 420300, '宜昌': 420500,
+            '襄阳': 420600, '鄂州': 420700, '荆门': 420800, '孝感': 420900,
+            '荆州': 421000, '黄冈': 421100, '咸宁': 421200, '随州': 421300,
+            '恩施': 422800, '江汉': 429004, '潜江': 429005, '天门': 429006,
+            '神农架林区': 420300
+        };
+        const codeToName = {};
+        for (let name in cityNameToCode) codeToName[cityNameToCode[name]] = name;
+
+        const backButton = document.getElementById('back-button');
+        const clearButton = document.getElementById('clear-selection');
+        const viewReportButton = document.getElementById('view-report-btn');
+        const rectSelectButton = document.getElementById('rect-select-btn');
+        const distanceButton = document.getElementById('distance-btn');
+        const radiusInput = document.getElementById('radius-input');
+        const rectExecBtn = document.getElementById('rect-execute-btn');
+        const clearRectBtn = document.getElementById('clear-rect-btn');
+
+        // 预加载区县数据
+        function preloadQufenData() {
+            preloadCities.forEach(city => {
+                const url = `/gis/api/qufen.geojson?city=${encodeURIComponent(city)}`;
+                fetch(url)
+                    .then(response => response.json())
+                    .then(data => {
+                        qufenCache[city] = data;
+                        console.log(`预加载区县数据完成: ${city}`);
+                    })
+                    .catch(err => console.warn(`预加载区县数据失败: ${city}`, err));
+            });
+        }
+
+        // 辅助函数
+        function updateCountyVisibility() {
+            const showCounty = document.getElementById('showCounty').checked;
+            if (qufenLayer) qufenLayer.setVisible(showCounty);
+            if (qufenNameLayer) qufenNameLayer.setVisible(showCounty);
+        }
+
+        function goToProvinceView() {
+            deactivateRectSelect();
+            deactivateDistanceMode();
+            if (selectedCityLayer) map.removeLayer(selectedCityLayer);
+            if (selectedCityNameLayer) map.removeLayer(selectedCityNameLayer);
+            if (selectedCountyLayer) map.removeLayer(selectedCountyLayer);
+            if (selectedCountyNameLayer) map.removeLayer(selectedCountyNameLayer);
+            if (qufenLayer) map.removeLayer(qufenLayer);
+            if (qufenNameLayer) map.removeLayer(qufenNameLayer);
+            if (wmsLayer) map.removeLayer(wmsLayer);
+            wmsLayer = null;
+            selectedCityLayer = selectedCityNameLayer = selectedCountyLayer = selectedCountyNameLayer = null;
+            qufenLayer = qufenNameLayer = qufenSource = null;
+            provinceLayer.setVisible(true);
+            cityLayer.setVisible(true);
+            cityNameLayer.setVisible(true);
+            currentLevel = 'province';
+            currentCityId = null;
+            currentCountyId = null;
+            if (provinceExtent) map.getView().fit(provinceExtent, { duration: 500 });
+            backButton.style.display = 'none';
+            clearButton.style.display = 'none';
+            viewReportButton.style.display = 'block';
+            rectSelectButton.style.display = 'none';
+            distanceButton.style.display = 'none';
+            radiusInput.style.display = 'none';
+            rectExecBtn.style.display = 'none';
+            clearRectBtn.style.display = 'none';
+            document.getElementById('filter-panel').style.display = 'none';
+            updateURL({});
+            document.getElementById('feature-info').innerText = '点击省、市、区县查看名称';
+        }
+
+        function getUrlParams() {
+            const params = new URLSearchParams(window.location.search);
+            return { city: params.get('city'), county: params.get('county') };
+        }
+
+        function updateURL(params) {
+            const url = new URL(window.location);
+            if (params.city) { url.searchParams.set('city', params.city); url.searchParams.delete('county'); }
+            else if (params.county) { url.searchParams.set('county', params.county); url.searchParams.delete('city'); }
+            else { url.searchParams.delete('city'); url.searchParams.delete('county'); }
+            history.replaceState({ city: params.city, county: params.county }, '', url);
+        }
+
+        // 频段分组渲染
+        function renderBandGroups(groups) {
+            const container = document.getElementById('band-groups-container');
+            if (!container) return;
+            container.innerHTML = '';
+            groups.forEach(group => {
+                const groupDiv = document.createElement('div');
+                groupDiv.className = 'filter-section';
+                groupDiv.innerHTML = `<label style="font-weight:bold;">${group.name}</label><div class="checkbox-group" id="group-${group.name}"></div>`;
+                container.appendChild(groupDiv);
+                const groupCheckboxDiv = groupDiv.querySelector('.checkbox-group');
+                group.bands.forEach(band => {
+                    const label = document.createElement('label');
+                    label.innerHTML = `<input type="checkbox" class="band-checkbox" value="${band}" checked> ${band}`;
+                    groupCheckboxDiv.appendChild(label);
+                });
+            });
+        }
+
+        function initBandGroups() {
+            renderBandGroups(bandGroups);
+            document.querySelectorAll('.band-checkbox').forEach(cb => cb.checked = true);
+            totalBandCount = document.querySelectorAll('.band-checkbox').length;
+            selectedBandKeys = Array.from(document.querySelectorAll('.band-checkbox')).map(cb => cb.value);
+            console.log('频段总数:', totalBandCount);
+        }
+
+        function loadMonths() {
+            const monthSelect = document.getElementById('month-select');
+            monthSelect.innerHTML = '';
+            const months = ['202512', '202601', '202602'];
+            months.forEach(month => {
+                const opt = document.createElement('option');
+                opt.value = month;
+                opt.text = month.slice(0,4) + '年' + month.slice(4) + '月';
+                if (month === selectedMonth) opt.selected = true;
+                monthSelect.appendChild(opt);
+            });
+        }
+
+        function buildCQL() {
+            const filters = [];
+            filters.push(`pt_month=${selectedMonth}`);
+            if (currentCountyId) filters.push(`qufen_id='${currentCountyId}'`);
+            if (selectedOperators.length === 1) filters.push(`mnc=${selectedOperators[0]}`);
+            else if (selectedOperators.length === 2) filters.push(`(mnc=${selectedOperators[0]} OR mnc=${selectedOperators[1]})`);
+            if (selectedNetworks.length === 1) {
+                filters.push(`cell_type='${selectedNetworks[0]}'`);
+            }
+            if (selectedBandKeys.length > 0 && selectedBandKeys.length < totalBandCount) {
+                const actualBands = [];
+                selectedBandKeys.forEach(key => {
+                    if (bandMapping[key]) actualBands.push(...bandMapping[key]);
+                });
+                if (actualBands.length === 1) {
+                    filters.push(`band_name='${actualBands[0]}'`);
+                } else if (actualBands.length > 1) {
+                    const bandFilter = actualBands.map(b => `band_name='${b}'`).join(' OR ');
+                    filters.push(`(${bandFilter})`);
+                }
+            }
+
+            const cql = filters.join(' AND ');
+            console.log('📝 当前 CQL 筛选条件:', cql);           
+            return filters.join(' AND ');
+        }
+
+        function updateWMSLayer() {
+            const cql = buildCQL();
+            const params = {
+                'LAYERS': 'hubei_mobile:cell_measurements_with_band',
+                'TILED': true,
+                'FORMAT': 'image/png',
+                'TRANSPARENT': true,
+                'CQL_FILTER': cql,
+                'STYLES': 'cell_color_style',
+                '_': Date.now()
+            };
+            if (wmsLayer) {
+                const source = wmsLayer.getSource();
+                // 获取基础 URL（数组的第一个）
+                const baseUrl = source.getUrls()[0];
+                const fullUrl = baseUrl + '?' + new URLSearchParams(params).toString();
+                console.log('🖼️ WMS 请求 URL:', fullUrl);
+                source.updateParams(params);
+                window._wmsTileSource = source;
+            } else {
+                const tileSource = new ol.source.TileWMS({
+                    url: '/gis/geoserver-proxy/hubei_mobile/wms',
+                    params: params,
+                    serverType: 'geoserver'
+                });
+                const baseUrl = tileSource.getUrls()[0];
+                const fullUrl = baseUrl + '?' + new URLSearchParams(params).toString();
+                console.log('🖼️ WMS 请求 URL:', fullUrl);
+                wmsLayer = new ol.layer.Tile({ source: tileSource, zIndex: 10 });
+                window._wmsTileSource = tileSource;
+                map.addLayer(wmsLayer);
+            }
+        }
+
+        // 孤立电联站加载函数（支持 bbox 和 radius）
+        function loadIsolatedCells(bbox = null) {
+            if (window._isolatedLoading) return;
+            window._isolatedLoading = true;
+
+            const cb = document.getElementById('showIsolated');
+            if (!cb.checked) cb.checked = true;
+
+            const loadingDiv = document.getElementById('loading-indicator');
+            const originalText = loadingDiv.innerText;
+            loadingDiv.innerText = '正在查找孤立电联站...';
+            loadingDiv.style.display = 'block';
+
+            const month = document.getElementById('month-select').value;
+            const qufenId = currentCountyId || '';
+
+            const operatorStr = '1,11';
+
+            const networks = [];
+            if (document.getElementById('net-4g').checked) networks.push('4');
+            if (document.getElementById('net-5g').checked) networks.push('5');
+            const networksStr = networks.join(',');
+            const selectedKeys = Array.from(document.querySelectorAll('.band-checkbox:checked')).map(cb => cb.value);
+            const actualBands = [];
+            selectedKeys.forEach(key => {
+                if (bandMapping[key]) actualBands.push(...bandMapping[key]);
+                else actualBands.push(key);
+            });
+            const bandsStr = [...new Set(actualBands)].join(',');
+
+            // 先声明 url 变量
+            let url = `/gis/api/isolated-cells/?month=${month}`;
+            if (bbox) {
+                url += `&bbox=${encodeURIComponent(bbox)}`;
+                const radius = radiusInput.value;
+                url += `&radius=${radius}`;
+            } else {
+                if (qufenId) url += `&qufen_id=${qufenId}`;
+            }
+            url += `&operators=${operatorStr}`;
+            if (networksStr) url += `&networks=${encodeURIComponent(networksStr)}`;
+            if (bandsStr) url += `&bands=${encodeURIComponent(bandsStr)}`;
+
+            console.log('孤立电联站请求URL:', url);
+
+            fetch(url)
+                .then(res => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
+                })
+                .then(geojson => {
+                    console.log('孤立电联站返回，要素数量:', geojson.features ? geojson.features.length : 0);
+                    if (isolatedLayer) map.removeLayer(isolatedLayer);
+                    if (!geojson.features || geojson.features.length === 0) {
+                        alert('矩形区域内未发现孤立电联站');
+                        return;
+                    }
+                    const source = new ol.source.Vector({
+                        features: new ol.format.GeoJSON().readFeatures(geojson, {
+                            featureProjection: map.getView().getProjection()
+                        })
+                    });
+                    isolatedLayer = new ol.layer.Vector({
+                        source: source,
+                        style: isolatedFlagStyle,
+                        zIndex: 12
+                    });
+                    map.addLayer(isolatedLayer);
+                })
+                .catch(err => {
+                    console.error('加载孤立电联站失败', err);
+                    alert('查找失败，请检查网络或稍后重试');
+                })
+                .finally(() => {
+                    loadingDiv.innerText = originalText;
+                    loadingDiv.style.display = 'none';
+                    window._isolatedLoading = false;
+                });
+        }
+
+        // 矩形框选功能
+        function activateRectSelect() {
+            if (rectSelectActive) return;
+            rectSelectActive = true;
+
+            // 禁用地图拖动
+            map.getInteractions().forEach(interaction => {
+                if (interaction instanceof ol.interaction.DragPan) {
+                    interaction.setActive(false);
+                }
+            });
+
+            // 创建临时图层显示矩形
+            rectSource = new ol.source.Vector();
+            rectLayer = new ol.layer.Vector({
+                source: rectSource,
+                style: new ol.style.Style({
+                    stroke: new ol.style.Stroke({ color: 'red', width: 2 }),
+                    fill: new ol.style.Fill({ color: 'rgba(255,0,0,0)' })  // 完全透明
+                }),
+                zIndex: 1000
+            });
+            map.addLayer(rectLayer);
+
+            const onPointerDown = (evt) => {
+                if (!rectSelectActive) return;
+                rectDrawing = true;
+                startCoord = evt.coordinate;
+                rectSource.clear();
+            };
+            const onPointerMove = (evt) => {
+                if (!rectDrawing) return;
+                const endCoord = evt.coordinate;
+                const minX = Math.min(startCoord[0], endCoord[0]);
+                const minY = Math.min(startCoord[1], endCoord[1]);
+                const maxX = Math.max(startCoord[0], endCoord[0]);
+                const maxY = Math.max(startCoord[1], endCoord[1]);
+                const rect = new ol.geom.Polygon([[
+                    [minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]
+                ]]);
+                rectSource.clear();
+                rectSource.addFeature(new ol.Feature(rect));
+            };
+            const onPointerUp = (evt) => {
+                if (!rectDrawing) return;
+                rectDrawing = false;
+                const endCoord = evt.coordinate;
+                const minX = Math.min(startCoord[0], endCoord[0]);
+                const minY = Math.min(startCoord[1], endCoord[1]);
+                const maxX = Math.max(startCoord[0], endCoord[0]);
+                const maxY = Math.max(startCoord[1], endCoord[1]);
+                const extent = [minX, minY, maxX, maxY];
+                
+                let lonLatExtent;
+                try {
+                    lonLatExtent = ol.proj.transformExtent(extent, map.getView().getProjection(), 'EPSG:4326');
+                    if (!lonLatExtent.every(isFinite)) {
+                        throw new Error('矩形坐标无效');
+                    }
+                } catch (e) {
+                    console.error('坐标转换失败', e);
+                    alert('矩形范围无效，请重新绘制');
+                    rectSource.clear();
+                    map.un('pointerdown', onPointerDown);
+                    map.un('pointermove', onPointerMove);
+                    map.un('pointerup', onPointerUp);
+                    map.getInteractions().forEach(interaction => {
+                        if (interaction instanceof ol.interaction.DragPan) {
+                            interaction.setActive(true);
+                        }
+                    });
+                    return;
+                }
+                
+                currentBbox = lonLatExtent.join(',');
+                console.log('矩形经纬度范围:', currentBbox);
+
+                radiusInput.style.display = 'inline-block';
+                rectExecBtn.style.display = 'block';
+                clearRectBtn.style.display = 'block';
+
+                if (rectHintLayer) map.removeLayer(rectHintLayer);
+                const center = [(minX + maxX) / 2, (minY + maxY) / 2];
+                rectHintLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector({
+                        features: [new ol.Feature(new ol.geom.Point(center))]
+                    }),
+                    style: new ol.style.Style({
+                        text: new ol.style.Text({
+                            text: '点击“查找孤立站”按钮',
+                            font: '12px sans-serif',
+                            fill: new ol.style.Fill({ color: 'white' }),
+                            stroke: new ol.style.Stroke({ color: 'black', width: 2 }),
+                            offsetY: -15
+                        })
+                    }),
+                    zIndex: 1001
+                });
+                map.addLayer(rectHintLayer);
+
+                map.un('pointerdown', onPointerDown);
+                map.un('pointermove', onPointerMove);
+                map.un('pointerup', onPointerUp);
+                map.getInteractions().forEach(interaction => {
+                    if (interaction instanceof ol.interaction.DragPan) {
+                        interaction.setActive(true);
+                    }
+                });
+            };
+
+            map.on('pointerdown', onPointerDown);
+            map.on('pointermove', onPointerMove);
+            map.on('pointerup', onPointerUp);
+
+            map.getTargetElement().style.cursor = 'crosshair';
+            rectSelectButton.style.backgroundColor = '#bb2d3b';
+        }
+
+        function deactivateRectSelect() {
+            if (rectSelectActive) {
+                rectSelectActive = false;
+                clearRectSelection();
+                // 恢复地图拖动
+                map.getInteractions().forEach(interaction => {
+                    if (interaction instanceof ol.interaction.DragPan) {
+                        interaction.setActive(true);
+                    }
+                });
+                map.getTargetElement().style.cursor = '';
+                rectSelectButton.style.backgroundColor = '#dc3545';
+            }
+        }
+
+        function clearRectSelection() {
+            if (rectLayer) map.removeLayer(rectLayer);
+            if (rectHintLayer) map.removeLayer(rectHintLayer);
+            rectLayer = null;
+            rectHintLayer = null;
+            currentBbox = null;
+            radiusInput.style.display = 'none';
+            rectExecBtn.style.display = 'none';
+            clearRectBtn.style.display = 'none';
+        }
+
+        // 测距找站
+        function activateDistanceMode() {
+            if (distanceMode) return;
+            distanceMode = true;
+            distanceButton.style.backgroundColor = '#138496';
+            distanceButton.style.color = 'white';
+            document.getElementById('feature-info').innerText = '测距模式已激活，请点击一个电信或联通基站...';
+        }
+
+        function deactivateDistanceMode() {
+            if (!distanceMode) return;
+            distanceMode = false;
+            distanceButton.style.backgroundColor = '#17a2b8';
+            distanceButton.style.color = '';
+            document.getElementById('feature-info').innerText = '点击查看小区信息';
+            if (distanceLineLayer) map.removeLayer(distanceLineLayer);
+            if (distanceLabelLayer) map.removeLayer(distanceLabelLayer);
+            distanceLineLayer = null;
+            distanceLabelLayer = null;
+        }
+
+        async function handleDistanceClick(evt) {
+            if (!distanceMode) return;
+            const coordinate = evt.coordinate;
+            const lonLat = ol.proj.transform(coordinate, map.getView().getProjection(), 'EPSG:4326');
+            const viewResolution = map.getView().getResolution();
+            const url = buildGetFeatureInfoUrl(evt.coordinate, viewResolution, map.getView().getProjection());
+            if (!url) {
+                alert('无法获取基站信息，请重试');
+                return;
+            }
+            let cellInfo = null;
+            try {
+                const response = await fetch(url);
+                const text = await response.text();
+                const json = JSON.parse(text);
+                if (json.features && json.features.length > 0) {
+                    cellInfo = json.features[0].properties;
+                }
+            } catch (err) {
+                console.warn('GetFeatureInfo 失败', err);
+            }
+            if (!cellInfo) {
+                alert('未点击到基站，请点击电信或联通基站');
+                return;
+            }
+            const mnc = cellInfo.mnc;
+            if (mnc != 1 && mnc != 11) {
+                alert('请点击电信或联通基站');
+                return;
+            }
+
+            const month = document.getElementById('month-select').value;
+            const qufenId = currentCountyId || '';
+            const networks = [];
+            if (document.getElementById('net-4g').checked) networks.push('4');
+            if (document.getElementById('net-5g').checked) networks.push('5');
+            const networksStr = networks.join(',');
+            const selectedKeys = Array.from(document.querySelectorAll('.band-checkbox:checked')).map(cb => cb.value);
+            const actualBands = [];
+            selectedKeys.forEach(key => {
+                if (bandMapping[key]) actualBands.push(...bandMapping[key]);
+                else actualBands.push(key);
+            });
+            const bandsStr = [...new Set(actualBands)].join(',');
+
+            let nearestUrl = `/gis/api/nearest-mobile/?lon=${lonLat[0]}&lat=${lonLat[1]}&month=${month}`;
+            if (qufenId) nearestUrl += `&qufen_id=${qufenId}`;
+            if (networksStr) nearestUrl += `&networks=${encodeURIComponent(networksStr)}`;
+            if (bandsStr) nearestUrl += `&bands=${encodeURIComponent(bandsStr)}`;
+
+            const loadingDiv = document.getElementById('loading-indicator');
+            const originalText = loadingDiv.innerText;
+            loadingDiv.innerText = '正在查找最近的移动基站...';
+            loadingDiv.style.display = 'block';
+
+            try {
+                const resp = await fetch(nearestUrl);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                if (!data.geom) {
+                    alert('未找到符合条件的移动基站');
+                    return;
+                }
+                const mobileCoord = data.geom.coordinates;
+                const distance = data.distance;
+                const p1 = ol.proj.fromLonLat([lonLat[0], lonLat[1]]);
+                const p2 = ol.proj.fromLonLat([mobileCoord[0], mobileCoord[1]]);
+                console.log('起点投影坐标:', p1);
+                console.log('终点投影坐标:', p2);
+
+                // 移除旧图层
+                if (distanceLineLayer) map.removeLayer(distanceLineLayer);
+                if (distanceLabelLayer) map.removeLayer(distanceLabelLayer);
+                // 创建线段
+                const lineFeature = new ol.Feature({ geometry: new ol.geom.LineString([p1, p2]) });
+                const lineSource = new ol.source.Vector({ features: [lineFeature] });
+                distanceLineLayer = new ol.layer.Vector({
+                    source: lineSource,
+                    style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'red', width: 3 }) }),
+                    zIndex: 1000
+                });
+                map.addLayer(distanceLineLayer);
+                // 添加距离标注
+                const midX = (p1[0] + p2[0]) / 2;
+                const midY = (p1[1] + p2[1]) / 2;
+                const labelFeature = new ol.Feature({ geometry: new ol.geom.Point([midX, midY]) });
+                const labelSource = new ol.source.Vector({ features: [labelFeature] });
+                distanceLabelLayer = new ol.layer.Vector({
+                    source: labelSource,
+                    style: new ol.style.Style({
+                        text: new ol.style.Text({
+                            text: `${Math.round(distance)} m`,
+                            font: 'bold 12px "Microsoft YaHei"',
+                            fill: new ol.style.Fill({ color: 'red' }),
+                            stroke: new ol.style.Stroke({ color: 'white', width: 2 }),
+                            offsetY: -10
+                        })
+                    }),
+                    zIndex: 1001
+                });
+                map.addLayer(distanceLabelLayer);
+                //deactivateDistanceMode();
+                alert(`距离最近的移动基站约 ${Math.round(distance)} 米`);
+            } catch (err) {
+                console.error('查找最近移动基站失败', err);
+                alert('查找失败，请检查网络或稍后重试');
+            } finally {
+                loadingDiv.innerText = originalText;
+                loadingDiv.style.display = 'none';
+            }
+        }
+
+        // 应用筛选
+        function applyFilter() {
+            selectedMonth = document.getElementById('month-select').value;
+            selectedOperators = [];
+            if (document.getElementById('op-mobile').checked) selectedOperators.push(0);
+            if (document.getElementById('op-unicom').checked) selectedOperators.push(1);
+            if (document.getElementById('op-telecom').checked) selectedOperators.push(11);
+            selectedNetworks = [];
+            if (document.getElementById('net-4g').checked) selectedNetworks.push('4');
+            if (document.getElementById('net-5g').checked) selectedNetworks.push('5');
+            selectedBandKeys = Array.from(document.querySelectorAll('.band-checkbox:checked')).map(cb => cb.value);
+            const actualBands = [];
+            selectedBandKeys.forEach(key => {
+                if (bandMapping[key]) actualBands.push(...bandMapping[key]);
+                else actualBands.push(key);
+            });
+            const bands = [...new Set(actualBands)];
+            let countUrl = `/gis/api/count-cells/?month=${selectedMonth}`;
+            if (currentCountyId) countUrl += `&qufen_id=${currentCountyId}`;
+            if (selectedOperators.length) countUrl += `&operators=${selectedOperators.join(',')}`;
+            if (selectedNetworks.length) countUrl += `&networks=${selectedNetworks.join(',')}`;
+            if (bands.length) countUrl += `&bands=${encodeURIComponent(bands.join(','))}`;
+            fetch(countUrl)
+                .then(res => res.json())
+                .then(data => {
+                    const countInfo = document.getElementById('cell-count-info');
+                    if (countInfo) countInfo.innerHTML = `📊 当前筛选结果: ${data.total} 个小区`;
+                    const detailInfo = document.getElementById('cell-detail-info');
+                    if (detailInfo && data.details) {
+                        let parts = [];
+                        for (const [mnc, nets] of Object.entries(data.details)) {
+                            const opName = data.operator_names[mnc] || mnc;
+                            const cnt4g = nets['4'] || 0;
+                            const cnt5g = nets['5'] || 0;
+                            parts.push(`${opName}: 4G ${cnt4g}, 5G ${cnt5g}`);
+                        }
+                        detailInfo.innerHTML = parts.join('   ');
+                    } else if (detailInfo) detailInfo.innerHTML = '';
+                })
+                .catch(err => console.error('获取基站数量失败', err));
+            updateWMSLayer();
+            if (wmsLayer && wmsLayer.getSource()) window._wmsTileSource = wmsLayer.getSource();
+            document.getElementById('loading-indicator').innerText = '更新完成';
+
+            setTimeout(() => {
+                if (currentLevel === 'province') {
+                    goToProvinceView();
+                }
+            }, 1000);
+
+            if (document.getElementById('showIsolated').checked) loadIsolatedCells();
+        }
+
+        function scheduleFilter() {
+            if (filterTimer) clearTimeout(filterTimer);
+            document.getElementById('loading-indicator').innerText = '正在更新地图...';
+            document.getElementById('loading-indicator').style.display = 'block';
+            filterTimer = setTimeout(applyFilter, 300);
+        }
+
+        function bindFilterEvents() {
+            document.getElementById('filter-panel').addEventListener('change', scheduleFilter);
+            document.getElementById('month-select').addEventListener('change', scheduleFilter);
+            document.getElementById('apply-filter').addEventListener('click', () => {
+                if (filterTimer) clearTimeout(filterTimer);
+                applyFilter();
+            });
+        }
+
+        function showFilterPanel() { document.getElementById('filter-panel').style.display = 'block'; }
+        function hideFilterPanel() { document.getElementById('filter-panel').style.display = 'none'; }
+
+        // 未匹配基站图层
+        let unmatchedLayer = null;
+        function loadUnmatchedCells() {
+            if (!document.getElementById('showUnmatched').checked) return;
+            const month = document.getElementById('month-select').value;
+            const extent = map.getView().calculateExtent();
+            const lonLatExtent = ol.proj.transformExtent(extent, map.getView().getProjection(), 'EPSG:4326');
+            const bbox = lonLatExtent.join(',');
+            fetch(`/gis/api/unmatched-cells/?month=${month}&bbox=${bbox}&limit=3000`)
+                .then(res => res.json())
+                .then(data => {
+                    const format = new ol.format.GeoJSON();
+                    const features = format.readFeatures(data, { featureProjection: map.getView().getProjection() });
+                    if (unmatchedLayer) map.removeLayer(unmatchedLayer);
+                    if (features.length === 0) return;
+                    unmatchedLayer = new ol.layer.Vector({
+                        source: new ol.source.Vector({ features: features }),
+                        style: new ol.style.Style({
+                            image: new ol.style.Circle({ radius: 4, fill: new ol.style.Fill({ color: '#ff8800' }), stroke: new ol.style.Stroke({ color: '#ffffff', width: 1 }) })
+                        }),
+                        zIndex: 11
+                    });
+                    map.addLayer(unmatchedLayer);
+                })
+                .catch(err => console.error('加载未匹配基站失败', err));
+        }
+        document.getElementById('showUnmatched').addEventListener('change', e => {
+            if (e.target.checked) loadUnmatchedCells();
+            else if (unmatchedLayer) map.removeLayer(unmatchedLayer);
+        });
+        map.on('moveend', () => { if (document.getElementById('showUnmatched').checked) loadUnmatchedCells(); });
+
+        // 小红旗样式
+        function createFlagIcon() {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 16;
+            canvas.height = 16;
+            ctx.fillStyle = '#666';
+            ctx.fillRect(6, 2, 2, 12);
+            ctx.fillStyle = '#ff0000';
+            ctx.beginPath();
+            ctx.moveTo(8, 2);
+            ctx.lineTo(8, 8);
+            ctx.lineTo(14, 5);
+            ctx.fill();
+            return canvas.toDataURL();
+        }
+        const isolatedFlagStyle = new ol.style.Style({
+            image: new ol.style.Icon({ src: createFlagIcon(), scale: 1, anchor: [0.5, 1] })
+        });
+
+        // 点击查询 WMS GetFeatureInfo
+        function buildGetFeatureInfoUrl(coordinate, viewResolution, projection) {
+            const source = window._wmsTileSource;
+            if (!source) return null;
+            const baseUrl = source.urls[0];
+            const params = { ...source.params_ };
+            params['SERVICE'] = 'WMS';
+            params['VERSION'] = '1.1.1';
+            params['REQUEST'] = 'GetFeatureInfo';
+            params['QUERY_LAYERS'] = params['LAYERS'];
+            params['INFO_FORMAT'] = 'application/json';
+            params['FEATURE_COUNT'] = 1;
+            const pixel = map.getPixelFromCoordinate(coordinate);
+            const size = map.getSize();
+            params['X'] = Math.round(pixel[0]);
+            params['Y'] = Math.round(pixel[1]);
+            params['WIDTH'] = size[0];
+            params['HEIGHT'] = size[1];
+            const extent = map.getView().calculateExtent();
+            const bbox = extent.map(coord => coord.toFixed(6)).join(',');
+            params['BBOX'] = bbox;
+            params['SRS'] = projection.getCode();
+            params['_'] = Date.now();
+            return baseUrl + '?' + Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
+        }
+
+        // 统一的地图点击处理
+        map.on('singleclick', async function(evt) {
+            if (distanceMode) {
+                await handleDistanceClick(evt);
+                return;
+            }
+            let isDrillDown = false;
+            map.forEachFeatureAtPixel(evt.pixel, function(feature, layer) {
+                if (layer === provinceLayer || layer === cityLayer || layer === qufenLayer) {
+                    isDrillDown = true;
+                    handleDrillDown(evt);
+                    return true;
+                }
+            });
+            if (isDrillDown) return;
+
+            if (window._wmsTileSource) {
+                const viewResolution = map.getView().getResolution();
+                const url = buildGetFeatureInfoUrl(evt.coordinate, viewResolution, map.getView().getProjection());
+                if (url) {
+                    fetch(url)
+                        .then(response => response.text())
+                        .then(text => {
+                            try {
+                                const json = JSON.parse(text);
+                                if (json.features && json.features.length > 0) {
+                                    const props = json.features[0].properties;
+                                    alert(`运营商代码: ${props.mnc}\n基站ID: ${props.enb_id}\n小区ID: ${props.cell_id}\n频段: ${props.band_name}`);
+                                    return;
+                                }
+                            } catch (e) {
+                                console.warn('GetFeatureInfo 返回非 JSON，可能无要素');
+                            }
+                        })
+                        .catch(err => console.error('GetFeatureInfo 请求失败', err));
+                }
+            }
+        });
+
+        function handleDrillDown(evt) {
+            let featureInfo = '';
+            map.forEachFeatureAtPixel(evt.pixel, function(feature, layer) {
+                if (layer === provinceLayer) {
+                    const props = feature.getProperties();
+                    featureInfo = `【省界】${props.name || props.省 || ''}`;
+                } else if (layer === cityLayer) {
+                    const props = feature.getProperties();
+                    const cityName = props['name'];
+                    featureInfo = `【地市】${cityName}`;
+                    if (cityNameToCode.hasOwnProperty(cityName)) {
+                        currentCityId = cityNameToCode[cityName];
+                        currentCountyId = null;
+                        updateURL({ city: currentCityId });
+                    } else {
+                        const baseName = cityName.replace(/市|州|自治州$/, '');
+                        let matchedCode = null;
+                        for (let key in cityNameToCode) {
+                            if (key.includes(baseName) || baseName.includes(key)) {
+                                matchedCode = cityNameToCode[key];
+                                break;
+                            }
+                        }
+                        if (matchedCode) {
+                            currentCityId = matchedCode;
+                            console.warn(`城市名称“${cityName}”匹配到代码 ${matchedCode}，请检查映射表`);
+                            updateURL({ city: currentCityId });
+                        } else {
+                            currentCityId = null;
+                        }
+                    }
+                    const geom = feature.getGeometry();
+                    if (!geom) return;
+                    provinceLayer.setVisible(false);
+                    cityLayer.setVisible(false);
+                    cityNameLayer.setVisible(false);
+                    if (selectedCityLayer) map.removeLayer(selectedCityLayer);
+                    if (selectedCityNameLayer) map.removeLayer(selectedCityNameLayer);
+                    const cityFeat = new ol.Feature({ geometry: geom.clone() });
+                    cityFeat.setProperties(props);
+                    selectedCityLayer = new ol.layer.Vector({
+                        source: new ol.source.Vector({ features: [cityFeat] }),
+                        style: new ol.style.Style({
+                            stroke: new ol.style.Stroke({ color: '#ff9900', width: 3 }),
+                            fill: new ol.style.Fill({ color: 'rgba(255,153,0,0.2)' })
+                        })
+                    });
+                    map.addLayer(selectedCityLayer);
+                    const extent = geom.getExtent();
+                    const centerX = (extent[0] + extent[2]) / 2;
+                    const centerY = (extent[1] + extent[3]) / 2;
+                    const centerPoint = new ol.geom.Point([centerX, centerY]);
+                    selectedCityNameLayer = new ol.layer.Vector({
+                        source: new ol.source.Vector({ features: [new ol.Feature({ geometry: centerPoint, name: cityName })] }),
+                        style: f => new ol.style.Style({
+                            text: new ol.style.Text({
+                                text: f.get('name'),
+                                font: 'bold 12px "Microsoft YaHei"',
+                                fill: new ol.style.Fill({ color: '#333' }),
+                                stroke: new ol.style.Stroke({ color: '#fff', width: 3 }),
+                                offsetY: -10
+                            })
+                        })
+                    });
+                    map.addLayer(selectedCityNameLayer);
+                    if (qufenLayer) map.removeLayer(qufenLayer);
+                    if (qufenNameLayer) map.removeLayer(qufenNameLayer);
+
+                    qufenNameSource = new ol.source.Vector();
+                    qufenNameLayer = new ol.layer.Vector({
+                        source: qufenNameSource,
+                        style: f => new ol.style.Style({
+                            text: new ol.style.Text({
+                                text: f.get('name'),
+                                font: 'normal 11px "Microsoft YaHei"',
+                                fill: new ol.style.Fill({ color: '#333' }),
+                                stroke: new ol.style.Stroke({ color: '#fff', width: 2 }),
+                                offsetY: -10
+                            })
+                        }),
+                        zIndex: 6
+                    });
+                    map.addLayer(qufenNameLayer);
+
+                    function addCountyNames(source) {
+                        if (source.getState() === 'ready') {
+                            const feats = source.getFeatures();
+                            feats.forEach(f => {
+                                const g = f.getGeometry();
+                                const name = f.get('county') || f.get('name');
+                                if (g && name) {
+                                    const ext = g.getExtent();
+                                    const cx = (ext[0] + ext[2]) / 2;
+                                    const cy = (ext[1] + ext[3]) / 2;
+                                    const pt = new ol.geom.Point([cx, cy]);
+                                    qufenNameSource.addFeature(new ol.Feature({ geometry: pt, name: name }));
+                                }
+                            });
+                            updateCountyVisibility();
+                        }
+                    }
+
+                    let qufenData = qufenCache[cityName];
+                    if (qufenData) {
+                        qufenSource = new ol.source.Vector({
+                            features: new ol.format.GeoJSON().readFeatures(qufenData, {
+                                featureProjection: map.getView().getProjection()
+                            })
+                        });
+                        addCountyNames(qufenSource);
+                    } else {
+                        qufenSource = new ol.source.Vector({
+                            url: `/gis/api/qufen.geojson?city=${encodeURIComponent(cityName)}`,
+                            format: new ol.format.GeoJSON()
+                        });
+                        qufenSource.once('change', function() {
+                            if (qufenSource.getState() === 'ready') {
+                                addCountyNames(qufenSource);
+                            }
+                        });
+                    }
+
+                    qufenLayer = new ol.layer.Vector({
+                        source: qufenSource,
+                        style: new ol.style.Style({
+                            stroke: new ol.style.Stroke({ color: '#ff66aa', width: 1.5 }),
+                            fill: new ol.style.Fill({ color: 'rgba(255,102,170,0.1)' })
+                        }),
+                        zIndex: 2
+                    });
+                    map.addLayer(qufenLayer);
+
+                    map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                    currentLevel = 'city';
+                    backButton.style.display = 'block';
+                    clearButton.style.display = 'block';
+                    viewReportButton.style.display = 'block';
+                    rectSelectButton.style.display = 'block';
+                    distanceButton.style.display = 'block';
+                } else if (layer === qufenLayer) {
+                    const props = feature.getProperties();
+                    const countyName = props['county'] || props['name'] || '区县';
+                    featureInfo = `【区县】${countyName}`;
+                    const countyId = props['id'];
+                    if (countyId) {
+                        currentCountyId = countyId;
+                        currentCityId = null;
+                        updateURL({ county: currentCountyId });
+                    }
+                    const geom = feature.getGeometry();
+                    if (!geom) return;
+                    provinceLayer.setVisible(false);
+                    cityLayer.setVisible(false);
+                    cityNameLayer.setVisible(false);
+                    if (selectedCityLayer) selectedCityLayer.setVisible(false);
+                    if (selectedCityNameLayer) selectedCityNameLayer.setVisible(false);
+                    if (qufenLayer) qufenLayer.setVisible(false);
+                    if (qufenNameLayer) qufenNameLayer.setVisible(false);
+                    if (selectedCountyLayer) map.removeLayer(selectedCountyLayer);
+                    if (selectedCountyNameLayer) map.removeLayer(selectedCountyNameLayer);
+                    const countyFeat = new ol.Feature({ geometry: geom.clone() });
+                    countyFeat.setProperties(props);
+                    selectedCountyLayer = new ol.layer.Vector({
+                        source: new ol.source.Vector({ features: [countyFeat] }),
+                        style: new ol.style.Style({
+                            stroke: new ol.style.Stroke({ color: '#ff00ff', width: 3 }),
+                            fill: new ol.style.Fill({ color: 'rgba(255,0,255,0.2)' })
+                        })
+                    });
+                    map.addLayer(selectedCountyLayer);
+                    const extent = geom.getExtent();
+                    const cx = (extent[0] + extent[2]) / 2;
+                    const cy = (extent[1] + extent[3]) / 2;
+                    const pt = new ol.geom.Point([cx, cy]);
+                    selectedCountyNameLayer = new ol.layer.Vector({
+                        source: new ol.source.Vector({ features: [new ol.Feature({ geometry: pt, name: countyName })] }),
+                        style: f => new ol.style.Style({
+                            text: new ol.style.Text({
+                                text: f.get('name'),
+                                font: 'bold 12px "Microsoft YaHei"',
+                                fill: new ol.style.Fill({ color: '#333' }),
+                                stroke: new ol.style.Stroke({ color: '#fff', width: 3 }),
+                                offsetY: -10
+                            })
+                        })
+                    });
+                    map.addLayer(selectedCountyNameLayer);
+                    map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                    currentLevel = 'county';
+                    backButton.style.display = 'block';
+                    clearButton.style.display = 'block';
+                    viewReportButton.style.display = 'block';
+                    rectSelectButton.style.display = 'block';
+                    distanceButton.style.display = 'block';
+                    showFilterPanel();
+                    initBandGroups();
+                    applyFilter();
+                }
+            });
+            document.getElementById('feature-info').innerText = featureInfo || '无要素信息';
+        }
+
+
+        // 根据城市名称和代码加载地市视图
+        let isLoadingCity = false; // 全局防重复标志
+
+        function loadCityView(cityName, cityCode) {
+            return new Promise((resolve, reject) => {
+                // 防重复加载
+                if (isLoadingCity) {
+                    console.log('loadCityView 正在执行，跳过');
+                    resolve(false);
+                    return;
+                }
+                if (currentLevel === 'city' && currentCityId === cityCode) {
+                    console.log('已经在当前城市视图，无需重复加载');
+                    resolve(false);
+                    return;
+                }
+                isLoadingCity = true;
+
+                console.log('loadCityView called with', cityName, cityCode);
+                const cityFeatures = citySource.getFeatures();
+                let targetFeature = null;
+                for (let i = 0; i < cityFeatures.length; i++) {
+                    if (cityFeatures[i].get('name') === cityName) {
+                        targetFeature = cityFeatures[i];
+                        break;
+                    }
+                }
+                if (!targetFeature) {
+                    console.error('未找到地市要素:', cityName);
+                    isLoadingCity = false;
+                    reject('未找到地市要素');
+                    return;
+                }
+
+                const geom = targetFeature.getGeometry();
+                if (!geom) {
+                    console.error('地市几何为空');
+                    isLoadingCity = false;
+                    reject('地市几何为空');
+                    return;
+                }
+                const extent = geom.getExtent();
+
+                // 隐藏原有图层
+                provinceLayer.setVisible(false);
+                cityLayer.setVisible(false);
+                cityNameLayer.setVisible(false);
+                if (selectedCityLayer) map.removeLayer(selectedCityLayer);
+                if (selectedCityNameLayer) map.removeLayer(selectedCityNameLayer);
+
+                // 高亮城市
+                const cityFeat = new ol.Feature({ geometry: geom.clone() });
+                cityFeat.setProperties(targetFeature.getProperties());
+                selectedCityLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector({ features: [cityFeat] }),
+                    style: new ol.style.Style({
+                        stroke: new ol.style.Stroke({ color: '#ff9900', width: 3 }),
+                        fill: new ol.style.Fill({ color: 'rgba(255,153,0,0.2)' })
+                    })
+                });
+                map.addLayer(selectedCityLayer);
+
+                // 城市名称标注
+                const center = new ol.geom.Point([(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2]);
+                selectedCityNameLayer = new ol.layer.Vector({
+                    source: new ol.source.Vector({ features: [new ol.Feature({ geometry: center, name: cityName })] }),
+                    style: f => new ol.style.Style({
+                        text: new ol.style.Text({
+                            text: f.get('name'),
+                            font: 'bold 12px "Microsoft YaHei"',
+                            fill: new ol.style.Fill({ color: '#333' }),
+                            stroke: new ol.style.Stroke({ color: '#fff', width: 3 }),
+                            offsetY: -10
+                        })
+                    })
+                });
+                map.addLayer(selectedCityNameLayer);
+
+                // 准备区县图层
+                if (qufenNameLayer) map.removeLayer(qufenNameLayer);
+                qufenNameSource = new ol.source.Vector();
+                qufenNameLayer = new ol.layer.Vector({
+                    source: qufenNameSource,
+                    style: f => new ol.style.Style({
+                        text: new ol.style.Text({
+                            text: f.get('name'),
+                            font: 'normal 11px "Microsoft YaHei"',
+                            fill: new ol.style.Fill({ color: '#333' }),
+                            stroke: new ol.style.Stroke({ color: '#fff', width: 2 }),
+                            offsetY: -10
+                        })
+                    }),
+                    zIndex: 6
+                });
+                map.addLayer(qufenNameLayer);
+
+                if (qufenLayer) map.removeLayer(qufenLayer);
+                qufenSource = new ol.source.Vector({
+                    url: `/gis/api/qufen.geojson?city=${encodeURIComponent(cityName)}`,
+                    format: new ol.format.GeoJSON()
+                });
+                qufenLayer = new ol.layer.Vector({
+                    source: qufenSource,
+                    style: new ol.style.Style({
+                        stroke: new ol.style.Stroke({ color: '#ff66aa', width: 1.5 }),
+                        fill: new ol.style.Fill({ color: 'rgba(255,102,170,0.1)' })
+                    }),
+                    zIndex: 2
+                });
+                map.addLayer(qufenLayer);
+
+                // 等待区县数据真正就绪（要素加载完成）
+                let resolved = false;
+                const onDataReady = () => {
+                    if (resolved) return;
+                    const features = qufenSource.getFeatures();
+                    if (features.length > 0) {
+                        resolved = true;
+                        console.log('区县数据加载完成，数量:', features.length);
+                        // 添加区县名称标注
+                        features.forEach(f => {
+                            const g = f.getGeometry();
+                            const name = f.get('county') || f.get('name');
+                            if (g && name) {
+                                const ext = g.getExtent();
+                                const cx = (ext[0] + ext[2]) / 2;
+                                const cy = (ext[1] + ext[3]) / 2;
+                                const pt = new ol.geom.Point([cx, cy]);
+                                qufenNameSource.addFeature(new ol.Feature({ geometry: pt, name: name }));
+                            }
+                        });
+                        console.log('区县名称添加完成，数量:', qufenNameSource.getFeatures().length);
+                        qufenNameLayer.setVisible(true);
+                        updateCountyVisibility();
+
+                        // 更新全局状态
+                        map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                        currentLevel = 'city';
+                        currentCityId = cityCode;
+                        currentCountyId = null;
+                        updateURL({ city: currentCityId });
+                        backButton.style.display = 'block';
+                        clearButton.style.display = 'block';
+                        viewReportButton.style.display = 'block';
+                        distanceButton.style.display = 'block';
+                        newCellsButton.style.display = 'none';
+                        searchCellButton.style.display = 'block';
+                        clearSearchButton.style.display = 'none';
+                        document.getElementById('feature-info').innerText = `【地市】${cityName}`;
+                        isLoadingCity = false;
+                        resolve(true);
+                    }
+                };
+
+                // 监听 change 事件（当源加载完成时触发）
+                qufenSource.once('change', onDataReady);
+                // 如果 change 事件过早，可能 getFeatures() 仍为空，则轮询检查
+                const interval = setInterval(() => {
+                    if (qufenSource.getFeatures().length > 0 && !resolved) {
+                        clearInterval(interval);
+                        onDataReady();
+                    }
+                }, 100);
+                // 超时处理
+                setTimeout(() => {
+                    if (!resolved) {
+                        clearInterval(interval);
+                        console.error('加载区县数据超时');
+                        reject('加载区县数据超时');
+                        isLoadingCity = false;
+                    }
+                }, 10000);
+            });
+        }
+       
+
+        
+
+
+
+        // function waitForQufenSource(callback, maxWait = 5000) {
+        //     const startTime = Date.now();
+        //     function check() {
+        //         if (qufenSource && qufenSource.getFeatures().length > 0) {
+        //             callback();
+        //         } else if (Date.now() - startTime > maxWait) {
+        //             console.error('等待区县数据超时');
+        //         } else {
+        //             setTimeout(check, 100);
+        //         }
+        //     }
+        //     check();
+        // }
+
+
+
+        // 根据城市名称加载地市视图
+        window.loadCityViewByName = function(cityName) {
+            // 从 cityNameToCode 映射获取城市代码
+            const cityCode = cityNameToCode[cityName];
+            if (cityCode) {
+                loadCityView(cityName, cityCode);
+            } else {
+                console.error('未找到城市:', cityName);
+                alert(`未找到城市: ${cityName}`);
+            }
+        };
+
+        // 根据区县名称加载区县视图（需要先定位到所属地市，再下钻）
+        window.loadCountyViewByName = function(countyName) {
+            // 先尝试从缓存中查找区县信息
+            for (const [city, data] of Object.entries(qufenCache)) {
+                const features = data.features;
+                for (const feature of features) {
+                    const name = feature.properties.county || feature.properties.name;
+                    if (name === countyName) {
+                        // 找到区县，先加载地市视图，再模拟点击区县下钻
+                        loadCityView(city, cityNameToCode[city]);
+                        // 等待地市加载完成后，再模拟点击区县
+                        setTimeout(() => {
+                            // 查找对应区县要素并触发下钻
+                            const qufenFeatures = qufenSource.getFeatures();
+                            for (const f of qufenFeatures) {
+                                if ((f.get('county') || f.get('name')) === countyName) {
+                                    // 模拟点击该区县
+                                    const geom = f.getGeometry();
+                                    if (geom) {
+                                        const extent = geom.getExtent();
+                                        map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                                        // 触发下钻逻辑（需要调用 handleDrillDown 的相应部分，但直接调用较复杂，这里先更新状态）
+                                        currentLevel = 'county';
+                                        currentCountyId = f.get('id');
+                                        updateURL({ county: currentCountyId });
+                                        // 显示筛选面板并刷新地图
+                                        showFilterPanel();
+                                        initBandGroups();
+                                        applyFilter();
+                                        // 更新上下文
+                                        updateContextRegionName();
+                                    }
+                                    break;
+                                }
+                            }
+                        }, 1000);
+                        return;
+                    }
+                }
+            }
+            alert(`未找到区县: ${countyName}`);
+        };
+
+
+        let isLoadingCounty = false;
+
+        function loadCountyViewByID(countyId) {
+            if (isLoadingCounty) {
+                console.warn('loadCountyViewByID 已在执行，跳过');
+                return;
+            }
+            isLoadingCounty = true;
+
+            fetch(`/gis/api/qufen-info/?id=${countyId}`)
+                .then(res => res.json())
+                .then(data => {
+                    if (data.city_name && data.city_code) {
+                        // 先加载城市视图
+                        loadCityView(data.city_name, data.city_code);
+                        // 等待区县数据加载完成
+                        waitForQufenSource(() => {
+                            const qufenFeatures = qufenSource.getFeatures();
+                            console.log(`区县数据已就绪，要素数量: ${qufenFeatures.length}`);
+                            const targetFeature = qufenFeatures.find(f => f.get('id') == countyId);
+                            if (targetFeature) {
+                                const geom = targetFeature.getGeometry();
+                                const extent = geom.getExtent();
+                                map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                                currentLevel = 'county';
+                                currentCountyId = countyId;
+                                updateURL({ county: currentCountyId });
+                                showFilterPanel();
+                                initBandGroups();
+                                applyFilter();
+                                updateContextRegionName();
+                                // 高亮区县
+                                if (selectedCountyLayer) map.removeLayer(selectedCountyLayer);
+                                const countyFeat = new ol.Feature({ geometry: geom.clone() });
+                                selectedCountyLayer = new ol.layer.Vector({
+                                    source: new ol.source.Vector({ features: [countyFeat] }),
+                                    style: new ol.style.Style({
+                                        stroke: new ol.style.Stroke({ color: '#ff00ff', width: 3 }),
+                                        fill: new ol.style.Fill({ color: 'rgba(255,0,255,0.2)' })
+                                    })
+                                });
+                                map.addLayer(selectedCountyLayer);
+                            } else {
+                                console.error('未找到区县要素');
+                            }
+                            isLoadingCounty = false;
+                        });
+                    } else {
+                        console.error('无法获取区县信息');
+                        isLoadingCounty = false;
+                    }
+                })
+                .catch(err => {
+                    console.error('获取区县信息失败', err);
+                    isLoadingCounty = false;
+                });
+        }
+
+        window.loadCountyViewById = function(countyId) {
+            if (isLoadingCounty) {
+                console.warn('loadCountyViewById 已在执行，跳过');
+                return;
+            }
+            isLoadingCounty = true;
+            console.log('loadCountyViewById 开始, countyId:', countyId, '类型:', typeof countyId);
+
+            fetch(`/gis/api/qufen-info/?id=${countyId}`)
+                .then(res => res.json())
+                .then(data => {
+                    console.log('qufen-info 返回:', data);
+                    if (!data.city_name || !data.city_code) {
+                        console.error('无法获取区县信息');
+                        alert('无法获取区县信息，请重试');
+                        isLoadingCounty = false;
+                        return;
+                    }
+
+                    // 检查是否已在目标城市
+                    if (currentLevel === 'city' && currentCityId === data.city_code) {
+                        console.log('已经在目标城市，等待区县数据就绪');
+                        // 直接等待现有 qufenSource 数据就绪
+                        const waitForData = () => {
+                            if (qufenSource && qufenSource.getFeatures().length > 0) {
+                                const qufenFeatures = qufenSource.getFeatures();
+                                const targetFeature = qufenFeatures.find(f => String(f.get('id')) === String(countyId));
+                                if (targetFeature) {
+                                    // 下钻逻辑（略）
+                                    // ...
+                                } else {
+                                    console.error('未找到区县要素');
+                                    alert('未找到区县要素');
+                                }
+                                isLoadingCounty = false;
+                            } else {
+                                setTimeout(waitForData, 100);
+                            }
+                        };
+                        waitForData();
+                        return;
+                    }
+
+                    // 需要加载城市视图
+                    console.log('加载城市视图:', data.city_name, data.city_code);
+                    loadCityView(data.city_name, data.city_code)
+                        .then(() => {
+                            // 城市视图加载完成，区县数据已就绪
+                            const qufenFeatures = qufenSource.getFeatures();
+                            const targetFeature = qufenFeatures.find(f => String(f.get('id')) === String(countyId));
+                            if (targetFeature) {
+                                const geom = targetFeature.getGeometry();
+                                const extent = geom.getExtent();
+                                map.getView().fit(extent, { padding: [50,50,50,50], duration: 500 });
+                                currentLevel = 'county';
+                                currentCountyId = countyId;
+                                updateURL({ county: currentCountyId });
+                                showFilterPanel();
+                                initBandGroups();
+                                applyFilter();
+                                updateContextRegionName();
+                                // 高亮区县
+                                if (selectedCountyLayer) map.removeLayer(selectedCountyLayer);
+                                const countyFeat = new ol.Feature({ geometry: geom.clone() });
+                                selectedCountyLayer = new ol.layer.Vector({
+                                    source: new ol.source.Vector({ features: [countyFeat] }),
+                                    style: new ol.style.Style({
+                                        stroke: new ol.style.Stroke({ color: '#ff00ff', width: 3 }),
+                                        fill: new ol.style.Fill({ color: 'rgba(255,0,255,0.2)' })
+                                    })
+                                });
+                                map.addLayer(selectedCountyLayer);
+                                console.log('区县加载成功:', countyId);
+                            } else {
+                                console.error('未找到区县要素');
+                                alert('未找到区县要素');
+                            }
+                            isLoadingCounty = false;
+                        })
+                        .catch(err => {
+                            console.error('加载城市视图失败', err);
+                            alert('加载城市视图失败，请重试');
+                            isLoadingCounty = false;
+                        });
+                })
+                .catch(err => {
+                    console.error('获取区县信息失败', err);
+                    alert('获取区县信息失败，请检查网络');
+                    isLoadingCounty = false;
+                });
+        };
+
+
+
+
+
+
+
+
+
+
+
+        // 图层控制隐藏/显示
+        document.getElementById('layer-toggle-btn').addEventListener('click', () => {
+            document.getElementById('layer-control').style.display = 'block';
+            document.getElementById('layer-toggle-btn').style.display = 'none';
+        });
+        document.getElementById('close-layer-control').addEventListener('click', () => {
+            document.getElementById('layer-control').style.display = 'none';
+            document.getElementById('layer-toggle-btn').style.display = 'block';
+        });
+
+        // 矩形选站执行按钮
+        if (rectExecBtn) {
+            rectExecHandler = () => {
+                if (currentBbox) {
+                    const cb = document.getElementById('showIsolated');
+                    if (!cb.checked) cb.checked = true;
+                    console.log('开始查找矩形内孤立电联站，范围:', currentBbox);
+                    loadIsolatedCells(currentBbox);
+                    // 不清除矩形，保留便于定位
+                } else {
+                    alert('请先绘制矩形');
+                }
+            };
+            rectExecBtn.addEventListener('click', rectExecHandler);
+        }
+
+        // 清除矩形按钮
+        if (clearRectBtn) {
+            clearRectBtn.addEventListener('click', () => {
+                clearRectSelection();
+                if (isolatedLayer) map.removeLayer(isolatedLayer);
+                isolatedLayer = null;
+            });
+        }
+
+        // 矩形选站模式切换
+        rectSelectButton.addEventListener('click', () => {
+            if (rectSelectActive) {
+                deactivateRectSelect();
+            } else {
+                activateRectSelect();
+            }
+        });
+
+        // 测距找站模式切换
+        distanceButton.addEventListener('click', () => {
+            if (distanceMode) {
+                deactivateDistanceMode();
+            } else {
+                activateDistanceMode();
+            }
+        });
+
+        // 其他按钮事件
+        backButton.addEventListener('click', () => history.back());
+        clearButton.addEventListener('click', goToProvinceView);
+        viewReportButton.addEventListener('click', () => {
+            let url = '';
+            const month = '202602';
+            const network = '4G';
+            if (currentLevel === 'province') url = '/gis/report/province/420000/';
+            else if (currentLevel === 'city' && currentCityId) url = `/gis/report/city/${currentCityId}/`;
+            else if (currentLevel === 'county' && currentCountyId) url = `/gis/report/county/${currentCountyId}/`;
+            else { alert('无法确定当前区域'); return; }
+            window.location.href = url + `?month=${month}&network=${network}`;
+        });
+        document.getElementById('showProvince').addEventListener('change', e => provinceLayer.setVisible(e.target.checked));
+        document.getElementById('showCity').addEventListener('change', e => { cityLayer.setVisible(e.target.checked); cityNameLayer.setVisible(e.target.checked); });
+        document.getElementById('showCounty').addEventListener('change', updateCountyVisibility);
+        document.getElementById('showBaseMap').addEventListener('change', e => baseLayer.setVisible(e.target.checked));
+        document.getElementById('showIsolated').addEventListener('change', e => {
+            if (e.target.checked) loadIsolatedCells();
+            else if (isolatedLayer) map.removeLayer(isolatedLayer);
+        });
+
+        // 初始化
+        loadMonths();
+        bindFilterEvents();
+        hideFilterPanel();
+        preloadQufenData();
+        window.addEventListener('popstate', goToProvinceView);
+        
+    </script>    
+
+    
+</body>
+</html>

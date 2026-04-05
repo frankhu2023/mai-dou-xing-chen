@@ -1,0 +1,66 @@
+{% extends 'xc_dahai/base.html' %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+    <div class="col-md-4">
+        <div class="card glass-card p-4">
+            <h3 class="text-center">登录麦兜·星辰大海</h3>
+            <form id="loginForm">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <label>用户名</label>
+                    <input type="text" id="username" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>密码</label>
+                    <input type="password" id="password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">登录</button>
+            </form>
+            <div id="errorMsg" class="text-danger mt-2"></div>
+        </div>
+    </div>
+</div>
+<script>
+    $('#loginForm').submit(function(e) {
+        e.preventDefault();
+        $.ajax({
+            url: '/yusuan/api/login/',
+            method: 'POST',
+            data: {
+                username: $('#username').val(),
+                password: $('#password').val()
+            },
+            success: function(data) {
+                localStorage.setItem('username', data.username);
+                window.location.href = '/yusuan/workspace/';
+            },
+            error: function(xhr) {
+                $('#errorMsg').text(xhr.responseJSON?.error || '登录失败');
+            }
+        });
+    });
+
+    function getCookie(name) {
+        let cookieValue = null;
+        if (document.cookie && document.cookie !== '') {
+            const cookies = document.cookie.split(';');
+            for (let i = 0; i < cookies.length; i++) {
+                const cookie = cookies[i].trim();
+                if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                    cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                    break;
+                }
+            }
+        }
+        return cookieValue;
+    }
+    const csrftoken = getCookie('csrftoken');
+    $.ajaxSetup({
+        beforeSend: function(xhr, settings) {
+            if (!(/^http:.*/.test(settings.url) || /^https:.*/.test(settings.url))) {
+                xhr.setRequestHeader("X-CSRFToken", csrftoken);
+            }
+        }
+    });
+</script>
+{% endblock %}

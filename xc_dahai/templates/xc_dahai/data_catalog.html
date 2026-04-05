@@ -1,0 +1,202 @@
+{% extends 'xc_dahai/base.html' %}
+{% block title %}数据中心 - 松果·星辰大海{% endblock %}
+{% block content %}
+<div class="row">
+    <div class="col-md-3">
+        <div class="card glass-card p-3">
+            <h5><i class="fas fa-database me-2"></i>数据目录</h5>
+            <div class="list-group" id="dataTableList">
+                <a href="#" class="list-group-item list-group-item-action bg-dark text-white" data-table="cell">📊 小区测量数据</a>
+                <a href="#" class="list-group-item list-group-item-action bg-dark text-white" data-table="drawing">📐 图纸项目</a>
+                <a href="#" class="list-group-item list-group-item-action bg-dark text-white" data-table="budget">💰 预算表</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-9">
+        <div class="card glass-card p-3 mb-3">
+            <h5>数据预览 <span id="currentTableName"></span></h5>
+            <div id="tablePreview" style="max-height: 300px; overflow-y: auto;">
+                <p class="text-secondary">点击左侧数据表查看样例</p>
+            </div>
+            <div class="mt-2">
+                <button id="requestPermissionBtn" class="btn btn-outline-info btn-sm">申请权限</button>
+            </div>
+        </div>
+
+        <div class="card glass-card p-3">
+            <h5><i class="fas fa-chart-pie me-2"></i>自定义报表</h5>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label>X轴字段</label>
+                    <select id="xField" class="form-select"></select>
+                </div>
+                <div class="col-md-4">
+                    <label>Y轴字段</label>
+                    <select id="yField" class="form-select"></select>
+                </div>
+                <div class="col-md-4">
+                    <label>图表类型</label>
+                    <select id="chartType" class="form-select">
+                        <option value="bar">柱状图</option>
+                        <option value="line">折线图</option>
+                        <option value="pie">饼图</option>
+                    </select>
+                </div>
+            </div>
+            <div class="mt-3">
+                <button id="generateReportBtn" class="btn btn-primary me-2">生成报表</button>
+                <button id="saveReportConfigBtn" class="btn btn-secondary">保存配置</button>
+                <button id="loadReportConfigBtn" class="btn btn-secondary">加载上次配置</button>
+            </div>
+            <div id="reportChart" style="height: 300px; margin-top: 20px;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Mock 数据表内容和字段
+    const dataSets = {
+        cell: {
+            name: "小区测量数据",
+            fields: ["城市", "运营商", "4G小区数", "5G小区数", "采样点数"],
+            data: [
+                { city:"十堰", operator:"移动", g4:17144, g5:3200, samples:45000 },
+                { city:"十堰", operator:"联通", g4:17682, g5:2800, samples:42000 },
+                { city:"十堰", operator:"电信", g4:16000, g5:3000, samples:40000 },
+                { city:"武汉", operator:"移动", g4:50000, g5:12000, samples:120000 },
+                { city:"武汉", operator:"联通", g4:48000, g5:11000, samples:115000 },
+                { city:"武汉", operator:"电信", g4:46000, g5:10500, samples:110000 }
+            ]
+        },
+        drawing: {
+            name: "图纸项目",
+            fields: ["项目名称", "站点", "状态", "创建时间"],
+            data: [
+                { name:"荆门鹰美工厂", site:"荆门", status:"已完成", date:"2026-04-01" },
+                { name:"十堰万达", site:"十堰", status:"进行中", date:"2026-03-28" }
+            ]
+        },
+        budget: {
+            name: "预算表",
+            fields: ["设备名称", "数量", "单价"],
+            data: [
+                { device:"吸顶天线", qty:60, price:120 },
+                { device:"板状天线", qty:20, price:350 }
+            ]
+        }
+    };
+
+    let currentTable = 'cell';
+    let currentChart = null;
+
+    function loadTablePreview(tableKey) {
+        const table = dataSets[tableKey];
+        $('#currentTableName').text(`- ${table.name}`);
+        if(table.data.length === 0) {
+            $('#tablePreview').html('<p class="text-secondary">暂无样例数据</p>');
+            return;
+        }
+        let html = '<table class="table table-dark table-striped table-sm"><thead><tr>';
+        table.fields.forEach(f => html += `<th>${f}</th>`);
+        html += '</thead><tbody>';
+        table.data.forEach(row => {
+            html += '<tr>';
+            table.fields.forEach(f => html += `<td>${row[f] || row[Object.keys(row).find(k=>k===f)] || ''}</td>`);
+            html += '</tr>';
+        });
+        html += '</tbody></table>';
+        $('#tablePreview').html(html);
+
+        // 更新自定义报表字段下拉框
+        const xSelect = $('#xField');
+        const ySelect = $('#yField');
+        xSelect.empty(); ySelect.empty();
+        table.fields.forEach(f => {
+            xSelect.append(`<option value="${f}">${f}</option>`);
+            ySelect.append(`<option value="${f}">${f}</option>`);
+        });
+        // 默认选中第一个字段
+        xSelect.val(table.fields[0]);
+        ySelect.val(table.fields[1]);
+    }
+
+    function generateReport() {
+        const xField = $('#xField').val();
+        const yField = $('#yField').val();
+        const chartType = $('#chartType').val();
+        const data = dataSets[currentTable].data;
+        if(!data.length) { alert('当前表无数据'); return; }
+        // 聚合：按X字段分组，对Y字段求和（数值型）
+        const groups = {};
+        data.forEach(row => {
+            let xVal = row[xField];
+            let yVal = row[yField];
+            if (typeof yVal !== 'number') yVal = parseFloat(yVal);
+            if (isNaN(yVal)) yVal = 0;
+            if(!groups[xVal]) groups[xVal] = 0;
+            groups[xVal] += yVal;
+        });
+        const xData = Object.keys(groups);
+        const yData = xData.map(k => groups[k]);
+        if (currentChart) currentChart.dispose();
+        const dom = document.getElementById('reportChart');
+        currentChart = echarts.init(dom);
+        const option = {
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'category', data: xData, axisLabel: { rotate: 30, color: '#ccc' } },
+            yAxis: { type: 'value' },
+            series: [{ type: chartType, data: yData, itemStyle: { color: '#6f42c1', borderRadius: [5,5,0,0] } }]
+        };
+        currentChart.setOption(option);
+    }
+
+    function saveConfig() {
+        const config = {
+            table: currentTable,
+            xField: $('#xField').val(),
+            yField: $('#yField').val(),
+            chartType: $('#chartType').val()
+        };
+        localStorage.setItem('reportConfig', JSON.stringify(config));
+        alert('报表配置已保存');
+    }
+
+    function loadConfig() {
+        const saved = localStorage.getItem('reportConfig');
+        if (saved) {
+            const config = JSON.parse(saved);
+            currentTable = config.table;
+            // 激活对应的左侧菜单高亮
+            $('.list-group-item').removeClass('active');
+            $(`.list-group-item[data-table="${currentTable}"]`).addClass('active');
+            loadTablePreview(currentTable);
+            $('#xField').val(config.xField);
+            $('#yField').val(config.yField);
+            $('#chartType').val(config.chartType);
+            generateReport();
+        } else {
+            alert('无保存的配置');
+        }
+    }
+
+    // 左侧菜单点击事件
+    $('.list-group-item').click(function(e) {
+        e.preventDefault();
+        $('.list-group-item').removeClass('active');
+        $(this).addClass('active');
+        currentTable = $(this).data('table');
+        loadTablePreview(currentTable);
+        // 自动生成报表（可选）
+        generateReport();
+    });
+
+    $('#generateReportBtn').click(generateReport);
+    $('#saveReportConfigBtn').click(saveConfig);
+    $('#loadReportConfigBtn').click(loadConfig);
+    $('#requestPermissionBtn').click(() => alert('权限申请已提交（模拟）'));
+
+    // 初始化
+    loadTablePreview('cell');
+    generateReport();
+</script>
+{% endblock %}
