@@ -21,3 +21,17 @@ class DrawingFile(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='drawing_files')
     file = models.FileField(upload_to='drawing/')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+class UserProfile(models.Model):
+    ROLE_CHOICES = [
+        ('developer', '开发者'),
+        ('user', '使用者'),
+        ('manager', '管理者'),
+    ]
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user')
+    # 其他扩展字段
+
+    def __str__(self):
+        return f"{self.user.username} - {self.get_role_display()}"
+        

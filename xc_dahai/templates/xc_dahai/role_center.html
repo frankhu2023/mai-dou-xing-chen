@@ -1,16 +1,51 @@
 {% extends 'xc_dahai/base.html' %}
-{% block title %}角色中心 - 松果·星辰大海{% endblock %}
+{% block title %}角色中心 - 麦兜·星辰大海{% endblock %}
 {% block content %}
 <div class="card glass-card p-3">
     <h5><i class="fas fa-users me-2"></i>角色列表</h5>
-    <table class="table table-dark table-hover">
-        <thead><tr><th>角色</th><th>描述</th><th>用户数</th><th>操作</th></thead>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addUserModal">新增用户</button>
+    <table class="table table-dark table-hover" id="roleTable">
+        <thead>
+            <tr><th>角色</th><th>描述</th><th>用户数</th><th>操作</th></tr>
+        </thead>
         <tbody>
-            <tr><td>开发者</td><td>创建/编辑能力</td><td>3</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="developer">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="developer">用户分配</button></td></tr>
-            <tr><td>使用者</td><td>调用能力/启动流程</td><td>12</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="user">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="user">用户分配</button></td></tr>
-            <tr><td>管理者</td><td>全平台管理</td><td>2</td><td><button class="btn btn-sm btn-outline-info assign-perm" data-role="admin">权限配置</button> <button class="btn btn-sm btn-outline-secondary assign-user" data-role="admin">用户分配</button></td></tr>
+            <!-- 动态加载 -->
         </tbody>
     </table>
+</div>
+<!-- 新增用户模态框 -->
+<div class="modal fade" id="addUserModal" tabindex="-1">
+    <div class="modal-dialog"><div class="modal-content bg-dark text-white">
+        <div class="modal-header"><h5>新增用户</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <form id="addUserForm">
+                <div class="mb-3">
+                    <label>用户名</label>
+                    <input type="text" id="newUsername" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>密码</label>
+                    <input type="password" id="newPassword" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label>邮箱</label>
+                    <input type="email" id="newEmail" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label>角色</label>
+                    <select id="newRole" class="form-select">
+                        <option value="user">使用者</option>
+                        <option value="developer">开发者</option>
+                        <option value="manager">管理者</option>
+                    </select>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+            <button class="btn btn-primary" id="confirmAddUser">创建</button>
+        </div>
+    </div></div>
 </div>
 
 <!-- 权限配置模态框 -->
@@ -28,48 +63,176 @@
         <div class="modal-header"><h5>用户分配</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <label>选择用户</label>
-            <select id="assignUserSelect" class="form-select">
-                <option value="张三">张三（设计院）</option>
-                <option value="李四">李四（地市管理员）</option>
-                <option value="王五">王五（网优）</option>
-            </select>
+            <select id="assignUserSelect" class="form-select"></select>
             <label class="mt-2">数据范围（JSON）</label>
             <input type="text" id="dataScope" class="form-control" placeholder='{"region": "十堰市"}'>
+            <input type="hidden" id="assignRoleName">
         </div>
         <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">取消</button><button class="btn btn-primary" id="saveUserAssignBtn">保存</button></div>
     </div></div>
 </div>
 
 <script>
-    const permissions = {
-        developer: ['调用能力', '创建能力', '编辑自己能力'],
-        user: ['调用能力', '启动流程'],
-        admin: ['调用能力', '启动流程', '编辑流程', '查看所有数据', '管理角色']
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+const csrftoken = getCookie('csrftoken');
+
+// 从后端获取角色列表和权限定义
+function loadRoles() {
+    $.get('/yusuan/api/roles/')
+        .done(function(roles) {
+            let html = '';
+            roles.forEach(role => {
+                html += `
+                    <tr>
+                        <td>${escapeHtml(role.name)}</td>
+                        <td>${escapeHtml(role.description)}</td>
+                        <td>${role.user_count}</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-info assign-perm" data-role="${role.name}">权限配置</button>
+                            <button class="btn btn-sm btn-outline-secondary assign-user" data-role="${role.name}">用户分配</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            $('#roleTable tbody').html(html);
+        })
+        .fail(function() { alert('加载角色列表失败'); });
+}
+
+// 加载用户列表（用于分配）
+function loadUsers() {
+    $.get('/yusuan/api/users/')
+        .done(function(users) {
+            let options = '';
+            users.forEach(user => {
+                options += `<option value="${user.id}">${escapeHtml(user.username)} (${escapeHtml(user.email)})</option>`;
+            });
+            $('#assignUserSelect').html(options);
+        })
+        .fail(function() { console.error('加载用户列表失败'); });
+}
+
+// 获取某个角色的权限配置（模拟或从后端获取）
+function loadRolePermissions(roleName) {
+    // 这里可以调用后端API: /yusuan/api/roles/<role_name>/permissions/
+    // 返回格式示例: { permissions: ['调用能力', '创建能力', ...] }
+    // 暂时模拟
+    const permMap = {
+        '开发者': ['调用能力', '创建能力', '编辑自己能力'],
+        '使用者': ['调用能力', '启动流程'],
+        '管理者': ['调用能力', '启动流程', '编辑流程', '查看所有数据', '管理角色']
     };
-    let currentRole = null;
+    return permMap[roleName] || [];
+}
 
-    $('.assign-perm').click(function() {
-        currentRole = $(this).data('role');
-        const perms = permissions[currentRole] || [];
-        let html = '<p>权限列表：</p><ul>';
-        perms.forEach(p => html += `<li><input type="checkbox" checked disabled> ${p}</li>`);
-        html += '</ul>';
-        $('#permBody').html(html);
-        $('#permModal').modal('show');
+function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/[&<>]/g, function(m) {
+        if (m === '&') return '&amp;';
+        if (m === '<') return '&lt;';
+        if (m === '>') return '&gt;';
+        return m;
     });
-    $('#savePermBtn').click(() => { alert(`权限已保存（模拟）`); $('#permModal').modal('hide'); });
+}
 
-    $('.assign-user').click(function() {
-        currentRole = $(this).data('role');
-        $('#assignUserSelect').val('李四');
-        $('#dataScope').val('{"region": "十堰市"}');
-        $('#userAssignModal').modal('show');
+let currentRole = null;
+
+// 权限配置
+$(document).on('click', '.assign-perm', function() {
+    currentRole = $(this).data('role');
+    const perms = loadRolePermissions(currentRole);
+    let html = '<p>权限列表：</p><ul>';
+    perms.forEach(p => html += `<li><input type="checkbox" checked disabled> ${p}</li>`);
+    html += '</ul><p class="text-muted">提示：权限由系统预定义，如需调整请联系管理员。</p>';
+    $('#permBody').html(html);
+    $('#permModal').modal('show');
+});
+
+$('#savePermBtn').click(() => {
+    alert(`权限配置已保存（演示版，实际需调用后端API）`);
+    $('#permModal').modal('hide');
+});
+
+// 用户分配
+$(document).on('click', '.assign-user', function() {
+    currentRole = $(this).data('role');
+    $('#assignRoleName').val(currentRole);
+    // 加载用户列表
+    loadUsers();
+    $('#assignUserSelect').val('');
+    $('#dataScope').val('');
+    $('#userAssignModal').modal('show');
+});
+
+$('#saveUserAssignBtn').click(() => {
+    const userId = $('#assignUserSelect').val();
+    const role = $('#assignRoleName').val();
+    const scope = $('#dataScope').val();
+    if (!userId) {
+        alert('请选择用户');
+        return;
+    }
+    // 调用后端API分配角色
+    $.ajax({
+        url: `/yusuan/api/users/${userId}/role/`,
+        method: 'PUT',
+        headers: {'X-CSRFToken': csrftoken},
+        contentType: 'application/json',
+        data: JSON.stringify({role: role, data_scope: scope}),
+        success: function() {
+            alert('角色分配成功');
+            $('#userAssignModal').modal('hide');
+            loadRoles(); // 刷新角色列表中的用户数
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '分配失败');
+        }
     });
-    $('#saveUserAssignBtn').click(() => {
-        const user = $('#assignUserSelect').val();
-        const scope = $('#dataScope').val();
-        alert(`已为用户 ${user} 分配角色 ${currentRole}，数据范围：${scope}`);
-        $('#userAssignModal').modal('hide');
+});
+
+// 创建用户
+$('#confirmAddUser').click(function() {
+    const username = $('#newUsername').val();
+    const password = $('#newPassword').val();
+    const email = $('#newEmail').val();
+    const role = $('#newRole').val();
+    if (!username || !password) {
+        alert('用户名和密码不能为空');
+        return;
+    }
+    $.ajax({
+        url: '/yusuan/api/users/',
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken},
+        contentType: 'application/json',
+        data: JSON.stringify({username, password, email, role}),
+        success: function() {
+            alert('用户创建成功');
+            $('#addUserModal').modal('hide');
+            loadUsers(); // 重新加载用户列表（如果用户列表用于分配下拉框）
+            loadRoles(); // 刷新角色列表中的用户数
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '创建失败');
+        }
     });
+});
+
+$(document).ready(function() {
+    loadRoles();
+});
 </script>
 {% endblock %}

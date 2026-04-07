@@ -78,11 +78,47 @@
             </a>
             <div class="collapse navbar-collapse">
                 <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                    {# 工作台所有登录用户可见 #}
                     <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:dashboard' %}"><i class="fas fa-tachometer-alt me-1"></i>工作台</a></li>
+
+                    {# 能力货架：所有登录用户可见 #}
                     <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:capability_market' %}"><i class="fas fa-cubes me-1"></i>能力货架</a></li>
+
+                    {# 流程引擎：开发者和管理者可见，使用者不可见 #}
+                    {% if user.is_authenticated and user.profile.role != 'user' %}
                     <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:flow_designer' %}"><i class="fas fa-project-diagram me-1"></i>流程引擎</a></li>
+                    {% endif %}
+
+                    {# 数据中心：开发者和管理者可见，使用者不可见 #}
+                    {% if user.is_authenticated and user.profile.role != 'user' %}
                     <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:data_catalog' %}"><i class="fas fa-database me-1"></i>数据中心</a></li>
+                    {% endif %}
+
+                    {# 角色中心：仅管理者可见 #}
+                    {% if user.is_authenticated and user.profile.role == 'manager' %}
                     <li class="nav-item"><a class="nav-link" href="{% url 'xc_dahai:role_center' %}"><i class="fas fa-users me-1"></i>角色中心</a></li>
+                    {% endif %}
+
+                    {# 开发者专属管理菜单（可选） #}
+                    {% if user.is_authenticated and user.profile.role == 'developer' %}
+                    <li class="nav-item"><a class="nav-link" href="#"><i class="fas fa-cog me-1"></i>系统管理</a></li>
+                    {% endif %}
+                </ul>
+                <ul class="navbar-nav ms-auto">
+                    {% if user.is_authenticated %}
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
+                            <i class="fas fa-user-circle"></i> {{ user.username }}
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="#">个人资料</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="/yusuan/login/">退出登录</a></li>
+                        </ul>
+                    </li>
+                    {% else %}
+                    <li class="nav-item"><a class="nav-link" href="{% url 'login' %}">登录</a></li>
+                    {% endif %}
                 </ul>
             </div>
         </div>

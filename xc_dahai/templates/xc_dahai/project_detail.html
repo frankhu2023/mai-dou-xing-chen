@@ -24,6 +24,9 @@
                 <button type="submit" class="btn btn-primary">上传</button>
             </form>
         </div>
+        <div class="mt-3">
+            <button class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#batchUploadModal">批量上传</button>
+        </div>
     </div>
 
     <h5 class="mt-4">已上传文件</h5>
@@ -33,6 +36,26 @@
     <button id="compareBtn" class="btn btn-success mt-3" disabled>开始比对</button>
     <div id="compareResult" class="mt-4"></div>
     <a href="/yusuan/workspace/" class="btn btn-secondary mt-3">返回工作台</a>
+</div>
+
+<!-- 批量上传模态框 -->
+<div class="modal fade" id="batchUploadModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark text-white">
+            <div class="modal-header">
+                <h5>批量上传项目</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="file" id="batchZip" class="form-control" accept=".zip">
+                <div id="batchProgress" class="mt-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" id="uploadBatchBtn">上传</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -53,7 +76,7 @@ function getCookie(name) {
 const csrftoken = getCookie('csrftoken');
 const projectId = {{ view.kwargs.pk }};
 
-// 加载文件列表
+// 加载文件列表（包含删除按钮）
 function loadFiles() {
     $.get(`/yusuan/api/projects/${projectId}/files/`)
         .done(function(data) {
@@ -61,14 +84,18 @@ function loadFiles() {
             if (data.budget_files.length > 0) {
                 html += '<h6>预算文件</h6><ul>';
                 data.budget_files.forEach(f => {
-                    html += `<li>${f.file_type === 'distribution' ? '分布预算' : '信源预算'}: ${f.file_name} (${f.uploaded_at})</li>`;
+                    html += `<li>${f.file_type === 'distribution' ? '分布预算' : '信源预算'}: ${f.file_name} (${f.uploaded_at}) 
+                        <button class="btn btn-sm btn-danger delete-file" data-id="${f.id}" data-type="budget">删除</button>
+                    </li>`;
                 });
                 html += '</ul>';
             }
             if (data.drawing_files.length > 0) {
                 html += '<h6>图纸文件</h6><ul>';
                 data.drawing_files.forEach(f => {
-                    html += `<li>${f.file_name} (${f.uploaded_at})</li>`;
+                    html += `<li>${f.file_name} (${f.uploaded_at}) 
+                        <button class="btn btn-sm btn-danger delete-file" data-id="${f.id}" data-type="drawing">删除</button>
+                    </li>`;
                 });
                 html += '</ul>';
             }
@@ -123,6 +150,60 @@ $('#drawingForm').submit(function(e) {
         },
         error: function(xhr) {
             alert(xhr.responseJSON?.error || '上传失败');
+        }
+    });
+});
+
+// 删除文件
+$(document).on('click', '.delete-file', function() {
+    const fileId = $(this).data('id');
+    const fileType = $(this).data('type');
+    if (!confirm('确定删除该文件吗？')) return;
+    $.ajax({
+        url: `/yusuan/api/projects/${projectId}/files/${fileId}/delete/${fileType}/`,
+        method: 'DELETE',
+        headers: {'X-CSRFToken': csrftoken},
+        success: function() {
+            loadFiles();
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '删除失败');
+        }
+    });
+});
+
+// 批量上传
+$('#uploadBatchBtn').click(function() {
+    const zipFile = $('#batchZip')[0].files[0];
+    if (!zipFile) {
+        alert('请选择 zip 文件');
+        return;
+    }
+    const formData = new FormData();
+    formData.append('zip_file', zipFile);
+    $.ajax({
+        url: '/yusuan/api/batch-upload/',
+        method: 'POST',
+        headers: {'X-CSRFToken': csrftoken},
+        data: formData,
+        processData: false,
+        contentType: false,
+        success: function(data) {
+            let msg = `成功创建 ${data.success.length} 个项目：${data.success.join(', ')}`;
+            if (data.failed.length) {
+                msg += `\n失败：${data.failed.map(f => `${f.name} (${f.reason})`).join(', ')}`;
+            }
+            alert(msg);
+            $('#batchUploadModal').modal('hide');
+            // 可选：刷新项目列表（如果是在工作台页面，需要父页面刷新）
+            if (window.opener) {
+                window.opener.location.reload();
+            } else {
+                window.location.href = '/yusuan/workspace/';
+            }
+        },
+        error: function(xhr) {
+            alert(xhr.responseJSON?.error || '批量上传失败');
         }
     });
 });
